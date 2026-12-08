@@ -1,0 +1,33 @@
+import {layerNearSurvey} from './report-extent.js';
+class PointMap{
+ registered=[];pending=[];layers=[];frame=null;ready=false;config=null;enabledLayers=new Set();knownLayerIds=new Set();initializing=null;
+ setRegistered(points){this.registered=points;this.draw(true);}
+ setPending(points,fit=false){this.pending=points;this.draw(fit);}
+ setLayers(layers){this.layers=layers;for(const l of layers)if(!this.knownLayerIds.has(l.id)&&layerNearSurvey(l,this.registered))this.enabledLayers.add(l.id);this.knownLayerIds=new Set(layers.map(l=>l.id));this.enabledLayers=new Set([...this.enabledLayers].filter(id=>this.knownLayerIds.has(id)));this.draw(true);}
+ setLayerVisible(id,visible){if(visible)this.enabledLayers.add(id);else this.enabledLayers.delete(id);this.draw(true);}
+ async initialize(){if(this.frame)return;if(this.initializing)return this.initializing;this.initializing=this.createFrame();try{await this.initializing;}finally{this.initializing=null;}}
+ async createFrame(){this.config=await(await fetch('/api/map-config')).json();const f=document.createElement('iframe');f.title='브이월드 측정지점 지도';f.src='/map-frame';f.style='width:100%;height:100%;border:0';this.frame=f;window.addEventListener('message',e=>{if(e.source!==f.contentWindow||e.origin!==location.origin)return;if(e.data?.type==='ready'){this.ready=true;this.draw(true);}if(e.data?.type==='select'){const p=this.pending.find((x,i)=>(x.id??'pending-'+i)===e.data.id);p?.onSelect?.();}});document.querySelector('#pointMap').replaceChildren(f);}
+ async draw(fit=false){await this.initialize();if(!this.ready)return;this.frame.contentWindow.postMessage({type:'survey',data:{key:this.config.mapKey,points:[...this.registered,...this.pending.map((p,i)=>({...Object.fromEntries(Object.entries(p).filter(([k,v])=>typeof v!=='function')),id:p.id??'pending-'+i,pending:true}))],layers:this.layers.filter(l=>this.enabledLayers.has(l.id)),fit,follow:false}},location.origin);const status=document.querySelector('#pointMapStatus');if(status)status.textContent=`등록 ${this.registered.length}개 · 엑셀 확인 ${this.pending.length}개`;}
+ async focus(p){await this.initialize();this.frame.contentWindow.postMessage({type:'focus',at:[p.latitude,p.longitude]},location.origin);}
+}
+export const pointMap=new PointMap();
+
+export async function captureLocationMap(data){
+ const config=await(await fetch('/api/map-config')).json();
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.style='width:min(1000px,95vw);max-width:95vw;padding:16px';
+  const title=document.createElement('h2');title.textContent='점검위치도 · A4 가로';
+  const select=document.createElement('select');for(const [v,t]of [['Satellite','위성지도'],['Base','일반지도']]){const o=document.createElement('option');o.value=v;o.textContent=t;select.append(o);}
+  const frame=document.createElement('iframe');frame.title='보고서 점검위치도';frame.src='/map-frame';frame.style='display:block;width:100%;aspect-ratio:297/210;border:1px solid #ccc';
+  const save=document.createElement('button');save.textContent='이 위치도로 보고서 만들기';save.disabled=true;
+  const cancel=document.createElement('button');cancel.textContent='취소';const status=document.createElement('p');status.textContent='지도를 불러오는 중…';
+  const period=data.photos.filter(p=>p.kind==='ecology'&&p.latitude!=null&&p.longitude!=null).sort((a,b)=>String(a.uploaded_at??'').localeCompare(String(b.uploaded_at??'')));
+  const points=[...data.points,...period.map((p,i)=>({id:p.id,name:`E-${i+1}`,latitude:p.latitude,longitude:p.longitude,ecology:true}))];
+  const enabled=new Set(data.layers.filter(l=>layerNearSurvey(l,points)).map(l=>l.id));const layerChoices=document.createElement('div');for(const l of data.layers){const label=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=enabled.has(l.id);checkbox.onchange=()=>{if(checkbox.checked)enabled.add(l.id);else enabled.delete(l.id);send();};label.style='display:block;padding:4px';label.append(checkbox,document.createTextNode(l.name+(layerNearSurvey(l,points)?'':' · 조사지점에서 멀거나 큰 경계: 기본 제외')));layerChoices.append(label);}
+  const send=()=>{save.disabled=true;frame.contentWindow.postMessage({type:'survey',data:{key:config.mapKey,points,layers:data.layers.filter(l=>enabled.has(l.id)),fit:true,report:true,basemap:select.value}},location.origin);};
+  const cleanup=()=>{window.removeEventListener('message',message);dialog.close();dialog.remove();};
+  const message=e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin)return;const d=e.data;if(d.type==='ready')send();if(d.type==='tiles'){save.disabled=!d.loaded;status.textContent=d.loaded?'사업지구 경계와 조사 위치가 모두 표시됐는지 확인하세요.':'지도 연결 확인 필요';}if(d.type==='error'&&d.message){status.textContent=d.message;save.disabled=true;}if(d.type==='capture-progress'){status.textContent=d.message;save.disabled=true;}if(d.type==='capture'){const value=d.data;cleanup();resolve(value);}if(d.type==='capture-error'){status.textContent=d.message;save.disabled=false;}};
+  window.addEventListener('message',message);select.onchange=send;save.onclick=()=>{save.disabled=true;frame.contentWindow.postMessage({type:'capture'},location.origin);};cancel.onclick=()=>{cleanup();resolve(null);};dialog.oncancel=e=>{e.preventDefault();cancel.click();};
+  dialog.append(title,select,layerChoices,frame,status,save,cancel);document.body.append(dialog);dialog.showModal();
+ });
+}

@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+test('Postgres RLS: assignment isolation, role escalation, extra points, private originals, immutable evidence',async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`create role anon;create role authenticated; create schema auth;create schema storage;
+ create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+ create table auth.users(id uuid primary key,raw_user_meta_data jsonb default '{}');
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;
+ grant usage on schema public,auth,storage to authenticated,anon;grant select,insert,update,delete on storage.objects to authenticated;
+ `);
+ let sql=await fs.readFile(new URL('../supabase/migrations/001_initial.sql',import.meta.url),'utf8');
+ // PGlite uses PostgreSQL's built-in gen_random_uuid; Supabase installs pgcrypto.
+ await db.exec(sql.replace('create extension if not exists pgcrypto;',''));
+ await db.exec(await fs.readFile(new URL('../supabase/migrations/002_photo_derived.sql',import.meta.url),'utf8'));
+ const admin='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',staff='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',other='cccccccc-cccc-4ccc-8ccc-cccccccccccc',p1='11111111-1111-4111-8111-111111111111',p2='22222222-2222-4222-8222-222222222222',pt='33333333-3333-4333-8333-333333333333',photo='44444444-4444-4444-8444-444444444444';
+ await db.exec(`insert into auth.users(id) values('${admin}'),('${staff}'),('${other}');update profiles set role='admin' where id='${admin}';insert into projects(id,name) values('${p1}','one'),('${p2}','two');insert into assignments values('${p1}','${staff}');insert into points(id,project_id,name,latitude,longitude,created_by) values('${pt}','${p1}','A-1',37,127,'${admin}');`);
+ async function as(id){await db.exec(`reset role;select set_config('request.jwt.claim.sub','${id}',false);set role authenticated;`);}
+ await as(staff);assert.equal((await db.query('select * from projects')).rows.length,1);
+ assert.equal((await db.query('select * from profiles')).rows.length,1);
+ await assert.rejects(()=>db.exec(`update profiles set role='admin' where id='${staff}'`));
+ await assert.rejects(()=>db.exec(`insert into assignments values('${p2}','${staff}')`));
+ await assert.rejects(()=>db.exec(`insert into points(project_id,name,latitude,longitude,is_extra) values('${p1}','bad',37,127,false)`));
+ await assert.rejects(()=>db.exec(`insert into points(project_id,name,latitude,longitude,is_extra) values('${p2}','bad',37,127,true)`));
+ await db.exec(`insert into points(project_id,name,latitude,longitude,is_extra) values('${p1}','extra',37,127,true)`);
+ const object=`${p1}/${staff}/${photo}.jpg`;
+ await db.exec(`insert into storage.objects(bucket_id,name) values('originals','${object}')`);
+ await assert.rejects(()=>db.exec(`insert into storage.objects(bucket_id,name) values('originals','${p2}/${staff}/${photo}.jpg')`));
+ await assert.rejects(()=>db.exec(`insert into storage.objects(bucket_id,name) values('originals','${p1}/${admin}/${photo}.jpg')`));
+ await db.exec(`insert into photos(id,project_id,point_id,captured_at,year,quarter,latitude,longitude,accuracy_m,distance_m,gps_at,sha256,storage_path) values('${photo}','${p1}','${pt}','2026-03-31T15:00:00Z',2020,1,37,127,5,999,now(),'${'a'.repeat(64)}','${object}')`);
+ const record=(await db.query('select year,quarter,distance_m from photos')).rows[0];assert.deepEqual(record,{year:2026,quarter:2,distance_m:0});
+ await db.exec('reset role');
+ await db.exec(await fs.readFile(new URL('../supabase/migrations/003_selected_survey_period.sql',import.meta.url),'utf8'));
+ await as(staff);assert.deepEqual((await db.query('select year,quarter,distance_m from photos')).rows[0],record);
+ const newPhoto='55555555-5555-4555-8555-555555555555',newPath=`${p1}/${staff}/${newPhoto}.jpg`;
+ await db.exec('begin');
+ await db.exec(`insert into photos(id,project_id,point_id,captured_at,year,quarter,latitude,longitude,accuracy_m,distance_m,gps_at,sha256,storage_path) values('${newPhoto}','${p1}','${pt}','2026-12-07T01:00:00Z',2026,3,37,127,5,999,now(),'${'b'.repeat(64)}','${newPath}')`);
+ const saved=(await db.query(`select year,quarter,captured_at,distance_m from photos where id='${newPhoto}'`)).rows[0];assert.equal(saved.year,2026);assert.equal(saved.quarter,3);assert.equal(new Date(saved.captured_at).toISOString(),'2026-12-07T01:00:00.000Z');assert.equal(saved.distance_m,0);
+ await db.exec('rollback');
+ await db.exec('reset role');await db.exec(await fs.readFile(new URL('../supabase/migrations/004_imported_photos.sql',import.meta.url),'utf8'));await as(staff);
+ await db.exec('begin');
+ await db.exec(`insert into photos(id,project_id,point_id,year,quarter,source,time_source,content_type,sha256,storage_path) values('${newPhoto}','${p1}','${pt}',2025,3,'import','unknown','image/png','${'b'.repeat(64)}','${p1}/${staff}/${newPhoto}.png')`);
+ const imported=(await db.query(`select captured_at,latitude,longitude,accuracy_m,distance_m,gps_at,year,quarter,source from photos where id='${newPhoto}'`)).rows[0];assert.deepEqual(imported,{captured_at:null,latitude:null,longitude:null,accuracy_m:null,distance_m:null,gps_at:null,year:2025,quarter:3,source:'import'});
+ await db.exec(`insert into storage.objects(bucket_id,name) values('originals','${p1}/${staff}/${newPhoto}.png')`);await db.exec('rollback');
+ await assert.rejects(()=>db.exec(`insert into photos(id,project_id,point_id,year,quarter,sha256,storage_path) values('${newPhoto}','${p1}','${pt}',2026,3,'${'b'.repeat(64)}','${newPath}')`));
+ await assert.rejects(()=>db.exec(`update photos set note='changed'`));
+ await db.exec('reset role');await db.exec(await fs.readFile(new URL('../supabase/migrations/005_ecology_categories.sql',import.meta.url),'utf8'));await as(staff);
+ await db.exec('begin');
+ await db.exec(`insert into photos(id,project_id,point_id,kind,captured_at,year,quarter,latitude,longitude,accuracy_m,gps_at,sha256,storage_path) values('${newPhoto}','${p1}',null,'ecology',now(),2026,4,37,127,5,now(),'${'b'.repeat(64)}','${newPath}')`);
+ const ecology=(await db.query(`select point_id,kind,category,distance_m from photos where id='${newPhoto}'`)).rows[0];assert.deepEqual(ecology,{point_id:null,kind:'ecology',category:'동·식물상',distance_m:null});
+ await db.exec('rollback');
+ await assert.rejects(()=>db.exec(`insert into photos(id,project_id,point_id,kind,captured_at,year,quarter,latitude,longitude,accuracy_m,gps_at,sha256,storage_path) values('${newPhoto}','${p2}',null,'ecology',now(),2026,4,37,127,5,now(),'${'b'.repeat(64)}','${p2}/${staff}/${newPhoto}.jpg')`));
+ await assert.rejects(()=>db.exec(`insert into photos(id,project_id,point_id,year,quarter,source,time_source,sha256,storage_path) values('${newPhoto}','${p1}',null,2026,4,'import','unknown','${'b'.repeat(64)}','${newPath}')`));
+ await db.exec('reset role');await db.exec(await fs.readFile(new URL('../supabase/migrations/006_recoverable_delete.sql',import.meta.url),'utf8'));
+ await as(staff);await db.exec(`select set_resource_deleted('photos','${photo}',true)`);assert.equal((await db.query('select * from active_photos')).rows.length,0);assert.equal((await db.query('select * from photos')).rows.length,1);assert.equal((await db.query('select * from storage.objects')).rows.length,1);
+ await db.exec(`select set_resource_deleted('photos','${photo}',false)`);assert.equal((await db.query('select * from active_photos')).rows.length,1);
+ await assert.rejects(()=>db.exec(`select set_resource_deleted('points','${pt}',true)`));
+ await as(admin);await db.exec(`select set_resource_deleted('points','${pt}',true)`);assert.equal((await db.query(`select * from active_points where id='${pt}'`)).rows.length,0);assert.equal((await db.query('select * from active_photos')).rows.length,0);
+ await as(staff);await assert.rejects(()=>db.exec(`select set_resource_deleted('photos','${photo}',false)`));
+ await as(admin);await db.exec(`select set_resource_deleted('points','${pt}',false)`);assert.equal((await db.query('select * from active_photos')).rows.length,1);
+ await as(other);await assert.rejects(()=>db.exec(`select set_resource_deleted('photos','${photo}',true)`));assert.equal((await db.query('select * from active_photos')).rows.length,0);assert.equal((await db.query('select * from projects')).rows.length,0);assert.equal((await db.query('select * from photos')).rows.length,0);assert.equal((await db.query('select * from storage.objects')).rows.length,0);
+ await as(admin);assert.equal((await db.query('select * from photos')).rows.length,1);assert.equal((await db.query('select * from projects')).rows.length,2);await db.exec(`delete from assignments where user_id='${staff}'`);
+ await as(staff);assert.equal((await db.query('select * from photos')).rows.length,0);assert.equal((await db.query('select * from storage.objects')).rows.length,0);
+ }finally{await db.close();}
+});

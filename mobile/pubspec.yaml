@@ -1,0 +1,45 @@
+name: field_survey
+description: Independent Android field survey MVP
+publish_to: none
+version: 0.3.3+7
+environment:
+  sdk: '>=3.11.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter: ^2.10.0
+  geolocator: ^14.0.2
+  camera: ^0.11.3
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  sqflite: ^2.4.2
+  crypto: ^3.0.6
+  uuid: ^4.5.1
+  url_launcher: ^6.3.2
+  shared_preferences: ^2.5.3
+  material_ui: ^1.12.0
+  webview_flutter: ^4.14.1
+  image_picker: ^1.2.4
+  exif: ^3.3.0
+  share_plus: ^12.0.0
+  pdf: ^3.11.3
+  archive: ^4.0.7
+  xml: ^6.6.1
+  image: 4.5.4
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/report-template.hwpx
+    - assets/NanumGothic-Regular.ttf
+    - assets/OFL.txt
+    - assets/mobile-map.html
+    - assets/vworld-map.html
+    - assets/vendor/
+    - assets/client-report-template.hwpx
+    - assets/photo-picture.xml
+    - assets/map-picture.xml
