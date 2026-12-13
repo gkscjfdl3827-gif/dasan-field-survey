@@ -21,7 +21,7 @@ export async function reportPdf(d){
  for(const c of cats){if(doc.y>650)doc.addPage();doc.moveDown();doc.fontSize(11).text('- '+c);let list=photos.filter(p=>category(p)===c);
   for(let start=0;start<Math.max(1,list.length);start+=4){if(doc.y+408>800)doc.addPage();const y=doc.y+8;for(let slot=0;slot<4;slot++){const x=40+(slot%2)*240.66,top=y+Math.floor(slot/2)*199.15;doc.rect(x,top,240.66,199.15).stroke();if(list[start+slot])doc.image(list[start+slot].bytes,x+5,top+5,{fit:[230.66,189.15],align:'center',valign:'center'});}doc.y=y+398.3;}
  }
- if(d.location_map){doc.addPage({size:'A4',layout:'landscape',margin:24});doc.fontSize(16).text('점검위치도',{align:'center'});doc.image(d.location_map,24,52,{fit:[794,510],align:'center',valign:'center'});doc.fontSize(8).text('출처 : 브이월드 (https://www.vworld.kr)',24,570,{width:790,align:'center'});}
+ if(d.location_map){doc.addPage({size:'A4',layout:'landscape',margin:24});doc.fontSize(16).text('점검위치도',{align:'center'});doc.image(d.location_map,24,52,{fit:[794,490],align:'center',valign:'center'});doc.fontSize(8).text('출처 : 브이월드 (https://www.vworld.kr)',24,550,{width:790,align:'center',lineBreak:false});}
  doc.end();return result;
 }
 export async function reportHwpx(d){

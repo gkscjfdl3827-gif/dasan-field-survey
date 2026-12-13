@@ -1,3 +1,8 @@
+export function farFromSurvey(point,points){
+ const valid=(points||[]).filter(p=>!p.ecology&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
+ if(!valid.length||!Number.isFinite(point.latitude)||!Number.isFinite(point.longitude))return false;
+ return valid.every(p=>Math.hypot((point.longitude-p.longitude)*111.32*Math.cos((point.latitude+p.latitude)*Math.PI/360),(point.latitude-p.latitude)*111.32)>25);
+}
 export function layerNearSurvey(layer,points){
  const valid=(points||[]).filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
  if(!valid.length)return true;
