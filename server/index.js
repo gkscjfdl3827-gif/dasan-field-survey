@@ -1,4 +1,5 @@
 import express from 'express';
+import {installPasswordReset} from './password-reset.js';
 import {coordinateSystems,layerCandidates,selectLayer} from './layer-crs.js';
 import multer from 'multer';
 import {createClient} from '@supabase/supabase-js';
@@ -31,6 +32,7 @@ app.get('/api/status',(_,res)=>res.json({demo,storage:'Supabase Storage',version
 app.get('/api/map-config',async(_,res)=>res.set('Cache-Control','no-store').json({provider:'VWorld',mapKey:await geocodingKey()}));
 app.get('/map-frame',routeMap);
 async function routeMap(req,res){try{let html=await fs.readFile(path.join(root,'mobile/assets/vworld-map.html'),'utf8');for(const [token,file]of [['LEAFLET_CSS','leaflet.css'],['LEAFLET_JS','leaflet.js'],['CAPTURE_JS','html2canvas.min.js']])html=html.replace('/*'+token+'*/',await fs.readFile(path.join(root,'admin/vendor',file),'utf8'));res.type('html').send(html);}catch{res.status(500).send('지도 파일 확인 필요');}}
+installPasswordReset(app,{demo,url,key,createClient});
 app.post('/api/login',async(req,res)=>{try{
  if(demo)return res.json({access_token:'demo-local',user:db.profiles[0]});
  const sb=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
