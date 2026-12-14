@@ -19,11 +19,14 @@ class KakaoSurveyMap extends StatefulWidget {
     this.reportMode = false,
     this.basemap,
     this.onTiles,
+    this.onReview,
+    this.picking = false,
   });
   final List<dynamic> points, layers;
   final Set<String> enabled;
   final Position? position;
-  final bool follow;
+  final bool follow, picking;
+  final void Function(double, double)? onReview;
   final String? selectedId;
   final void Function(String) onSelect;
   final VoidCallback onPan;
@@ -76,6 +79,12 @@ class KakaoSurveyMapState extends State<KakaoSurveyMap> {
               send();
             } else if (d['type'] == 'select') {
               widget.onSelect(d['id']);
+            } else if (d['type'] == 'roadview' ||
+                (widget.picking && d['type'] == 'pick')) {
+              widget.onReview?.call(
+                (d['latitude'] as num).toDouble(),
+                (d['longitude'] as num).toDouble(),
+              );
             } else if (d['type'] == 'pan') {
               widget.onPan();
             } else if (d['type'] == 'tiles') {
@@ -130,6 +139,8 @@ class KakaoSurveyMapState extends State<KakaoSurveyMap> {
       'points': widget.points,
       'key': const String.fromEnvironment('VWORLD_KEY'),
       'report': widget.reportMode,
+      if (widget.onReview != null)
+        'interaction': widget.picking ? 'roadview' : 'browse',
       'fit': widget.reportMode,
       'basemap': widget.basemap,
       'layers': widget.layers

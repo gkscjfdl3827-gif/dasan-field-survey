@@ -20,6 +20,7 @@ import 'kakao_survey_map.dart';
 import 'field_report.dart';
 import 'location_report.dart';
 import 'client_report.dart';
+import 'facility_view.dart';
 part 'survey.dart';
 
 final local = LocalStore();

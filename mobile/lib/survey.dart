@@ -379,6 +379,59 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
     }
   }
 
+  bool picking = false, reviewing = false;
+  Future<void> review(double lat, double lng) async {
+    final site = FacilitySite(lat, lng);
+    if (!mounted || busy || reviewing || !site.valid) return;
+    final user = uid;
+    reviewing = true;
+    setState(() {
+      picking = false;
+      follow = false;
+    });
+    try {
+      final existing = points.where(site.matches).firstOrNull;
+      final add = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FacilityView(site, existing?['name']),
+        ),
+      );
+      if (!mounted || add != true || existing != null) return;
+      final name = await ask(context, '정온시설 이름');
+      if (!mounted ||
+          name == null ||
+          name.trim().isEmpty ||
+          sb.auth.currentUser?.id != user) {
+        return;
+      }
+      final point = {
+        ...site.point(name),
+        'id': const Uuid().v4(),
+        'project_id': pid,
+        'created_by': user,
+      };
+      if (points.any((p) => site.matches(p) || p['name'] == point['name'])) {
+        message('이미 등록된 위치 또는 이름입니다.');
+        return;
+      }
+      await local.enqueue(user, 'point', point);
+      if (!mounted) return;
+      setState(() {
+        if (!points.any((p) => p['id'] == point['id'])) points.add(point);
+        selected = point;
+        ecology = false;
+      });
+      message('정온시설을 기기에 저장했습니다. 전송 상태를 확인하세요.');
+      await refreshQueue();
+      await sync();
+    } catch (e) {
+      if (mounted) message(e);
+    } finally {
+      reviewing = false;
+    }
+  }
+
   Future<void> addPoint() async {
     try {
       final p = await gps();
@@ -1091,6 +1144,8 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                 enabled: enabled,
                 position: position,
                 follow: follow,
+                picking: picking,
+                onReview: review,
                 selectedId: selected?['id'],
                 onSelect: (id) {
                   if (busy) return;
@@ -1111,13 +1166,17 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                 children: [
+                  if (picking) const Text('지도에서 정온시설로 등록할 건물을 누르세요.'),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
                         TextButton.icon(
                           onPressed: () async {
-                            setState(() => follow = true);
+                            setState(() {
+                              follow = true;
+                              picking = false;
+                            });
                             await startTracking();
                           },
                           icon: Icon(
@@ -1129,6 +1188,15 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                           onPressed: busy ? null : addPoint,
                           icon: const Icon(Icons.add_location),
                           label: const Text('추가지점'),
+                        ),
+                        FilledButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() {
+                                  picking = !picking;
+                                  follow = false;
+                                }),
+                          child: Text(picking ? '선택 취소' : '로드뷰'),
                         ),
                         ...layers.map(
                           (l) => FilterChip(
