@@ -19,4 +19,4 @@ Verified on 2026-12-14: live imagery, switching between registered points, a cli
 
 ## Remaining original GIS scope
 
-This roadview implementation does not complete the previously requested quiet-facility analysis. Boundary buffers, building-use-based candidate extraction, boundary-to-building distance calculations, facility review/registration and analysis exports remain outstanding. The available VWorld WFS layer catalogue and building schema were checked: the road-address building layer is available, but its building classification code must not be presented as a verified building-use classification. The integrated building/use dataset still needs to be connected and verified. Water-network analysis also remains outstanding.
+Quiet-facility extraction, boundary buffers, building separation, review/registration and Excel output are now implemented; see [facilities.md](facilities.md). The integrated building/use dataset was connected through VWorld's 2D Data API, rather than the limited road-address WFS layer. Water-network analysis and general map-click point editing remain outside this implementation.
