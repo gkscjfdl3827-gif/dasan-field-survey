@@ -31,6 +31,7 @@ const geocode=createVworldGeocoder({getKey:geocodingKey});
 const fail=(res,e)=>res.status(400).json({error:e.message??String(e)});
 app.get('/api/status',(_,res)=>res.json({demo,storage:'Supabase Storage',version:'0.1.0'}));
 app.get('/api/map-config',async(_,res)=>res.set('Cache-Control','no-store').json({provider:'VWorld',mapKey:await geocodingKey()}));
+app.get('/api/roadview-config',async(_,res)=>{let javascriptKey=process.env.KAKAO_JAVASCRIPT_KEY??'';if(!javascriptKey&&!demo){try{javascriptKey=JSON.parse(await fs.readFile(path.join(dataDir,'map-settings.json'),'utf8')).javascriptKey??'';}catch{}}res.set('Cache-Control','no-store').json({javascriptKey});});
 app.get('/map-frame',routeMap);
 async function routeMap(req,res){try{let html=await fs.readFile(path.join(root,'mobile/assets/vworld-map.html'),'utf8');for(const [token,file]of [['LEAFLET_CSS','leaflet.css'],['LEAFLET_JS','leaflet.js'],['CAPTURE_JS','html2canvas.min.js']])html=html.replace('/*'+token+'*/',await fs.readFile(path.join(root,'admin/vendor',file),'utf8'));res.type('html').send(html);}catch{res.status(500).send('지도 파일 확인 필요');}}
 installPasswordReset(app,{demo,url,key,createClient});

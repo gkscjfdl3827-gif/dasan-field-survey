@@ -21,6 +21,11 @@ test('web GIS initializes one frame, toggles boundaries and removes deleted laye
   assert.deepEqual(messages.at(-1).data.fitPoints,[[37.48,127.12]],'default view fits the survey without distant test captures');
   pointMap.setExtent(true);await new Promise(r=>setTimeout(r,0));assert.equal(messages.at(-1).data.fitPoints,undefined,'all locations can be fitted explicitly');
   pointMap.setExtent(false);
+  let picked=null,viewed=null;pointMap.onPick=p=>picked=p;pointMap.onRoadview=p=>viewed=p;
+  pointMap.setMode('roadview');await new Promise(r=>setTimeout(r,0));assert.equal(messages.at(-1).data.interaction,'roadview');
+  listeners[0]({source:pointMap.frame.contentWindow,origin:location.origin,data:{type:'pick',latitude:37.48,longitude:127.12}});assert.equal(picked.latitude,37.48);
+  listeners[0]({source:pointMap.frame.contentWindow,origin:location.origin,data:{type:'select',id:'point'}});assert.equal(viewed.id,'point');
+  listeners[0]({source:{},origin:'https://foreign.example',data:{type:'pick',latitude:0,longitude:0}});assert.equal(picked.latitude,37.48,'foreign messages cannot move roadview');
   pointMap.setLayerVisible('boundary',false);await new Promise(r=>setTimeout(r,0));assert.equal(messages.at(-1).data.layers.length,0);
   pointMap.setLayerVisible('boundary',true);await new Promise(r=>setTimeout(r,0));assert.equal(messages.at(-1).data.layers.length,1);
   pointMap.setLayers([]);pointMap.setRegistered([]);await new Promise(r=>setTimeout(r,0));assert.equal(messages.at(-1).data.layers.length,0);assert.equal(messages.at(-1).data.points.length,0);
