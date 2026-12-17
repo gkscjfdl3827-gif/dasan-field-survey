@@ -67,6 +67,12 @@ test('Postgres RLS: assignment isolation, role escalation, extra points, private
  await assert.rejects(()=>db.exec("insert into storage.objects(bucket_id,name) values('survey-updates','bad')"));
  await as(other);assert.equal((await db.query("select * from survey_candidates")).rows.length,0);
  await db.exec("reset role");
+ await db.exec('reset role');await db.exec(await fs.readFile(new URL('../supabase/migrations/008_fix_resource_trash.sql',import.meta.url),'utf8'));
+ await as(admin);await db.exec(`select set_resource_deleted('layers','${pt}',true)`);
+ assert.equal((await db.query("select * from trash_items where resource_type='layers'")).rows.length,1);
+ assert.equal((await db.query('select * from active_layers')).rows.length,0);
+ await db.exec(`select set_resource_deleted('layers','${pt}',false)`);
+ assert.equal((await db.query('select * from active_layers')).rows.length,1);
  await as(staff);await db.exec(`select set_resource_deleted('photos','${photo}',true)`);assert.equal((await db.query('select * from active_photos')).rows.length,0);assert.equal((await db.query('select * from photos')).rows.length,1);assert.equal((await db.query("select * from storage.objects where bucket_id='originals'")).rows.length,1);
  await db.exec(`select set_resource_deleted('photos','${photo}',false)`);assert.equal((await db.query('select * from active_photos')).rows.length,1);
  await assert.rejects(()=>db.exec(`select set_resource_deleted('points','${pt}',true)`));
