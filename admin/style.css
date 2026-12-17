@@ -13,3 +13,18 @@
 #mapRoadviewLayout{display:grid;grid-template-columns:1fr;gap:14px}#mapRoadviewLayout.with-roadview{grid-template-columns:1fr 1fr}#roadviewPanel{min-width:0;padding:12px;border:1px solid #ccd8db;border-radius:8px}#roadviewPanel .toolbar{margin:0}#roadviewPanel p{font-size:12px}#roadviewFrame{width:100%;height:330px;border:0}#roadviewPanel button{padding:6px 10px}@media(max-width:1000px){#mapRoadviewLayout.with-roadview{grid-template-columns:1fr}}
 
 .facility-section{background:white;padding:24px;border-radius:14px;margin-bottom:24px}.facility-card{padding:12px 0;border-bottom:1px solid #ddd}.facility-card p{font-size:13px}.facility-card button{padding:7px 10px}.facility-section label{display:flex;align-items:center;gap:6px}#facilityRadius{width:100px}
+
+/* Independent 3D inspection panel; existing 2D map remains unchanged. */
+#terrainPanel{scroll-margin-top:18px}
+.terrain-top{justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.terrain-top h2{margin:0 0 4px}.terrain-top p{margin:0}
+.terrain-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:13px;background:#eef3f3;border:1px solid #d8e2e2;border-radius:10px}
+.terrain-controls label{display:inline-flex;gap:7px;align-items:center;font-size:13px;white-space:nowrap}
+.terrain-controls input[type=number]{width:80px;padding:7px}.terrain-controls input[type=range]{width:105px;padding:0;accent-color:#16736b}
+.terrain-controls input[type=checkbox]{accent-color:#16736b}.terrain-controls button{padding:8px 12px;font-size:13px}
+.terrain-viewport{position:relative;border:1px solid #d3dfe0;border-radius:10px;overflow:hidden;background:#edf2f2}
+#terrainCanvas{display:block;width:100%;height:clamp(360px,56vw,650px);touch-action:none;cursor:grab;outline-offset:-3px}
+#terrainCanvas:active{cursor:grabbing}#terrainOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.terrain-status{color:#375c61;font-size:13px;min-height:1.3em}.terrain-detail{min-height:1.3em;font-size:14px;color:#254c55;font-weight:600}
+.terrain-legend{position:absolute;bottom:12px;left:12px;display:flex;flex-wrap:wrap;gap:9px 14px;border:1px solid #dce2e2;border-radius:7px;background:#fffffff0;padding:9px 12px;font-size:12px;pointer-events:none}
+.terrain-legend span{display:flex;align-items:center;gap:5px}.terrain-legend i{width:12px;height:12px;border-radius:2px;border:1px solid #0002}
