@@ -1,3 +1,6 @@
+import {publishCandidates,mergeReviews} from './mobile-sync.js';
+import {distanceFromBoundary} from './facility-analysis.js';
+import * as turf from '@turf/turf';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
@@ -10,16 +13,32 @@ export function installFacilityRoutes(app,{admin,route,rows,insert,getKey,dataDi
  const save=async data=>{await fs.mkdir(dataDir,{recursive:true});const temp=file(data.project_id)+'.'+randomUUID()+'.tmp';await fs.writeFile(temp,JSON.stringify(data));await fs.rename(temp,file(data.project_id));};
  const digest=layer=>createHash('sha256').update(JSON.stringify(layer.geojson)).digest('hex');
  async function context(req){const project=(await rows(req,'projects',{id:req.params.id}))[0];if(!project)throw Error('사업 접근 권한을 확인하세요.');return project;}
- async function load(req){await context(req);let data;try{data=JSON.parse(await fs.readFile(file(req.params.id),'utf8'));}catch{return null;}const layer=(await rows(req,'layers',{project_id:req.params.id})).find(l=>l.id===data.layer_id);if(!layer||digest(layer)!==data.boundary_hash)return null;return data;}
+ async function load(req){await context(req);let data;try{data=JSON.parse(await fs.readFile(file(req.params.id),'utf8'));}catch{return null;}const layer=(await rows(req,'layers',{project_id:req.params.id})).find(l=>l.id===data.layer_id);if(!layer||digest(layer)!==data.boundary_hash)return null;return mergeReviews(req,clean(data,layer),rows);}
+ function clean(data,layer){if(!data.cleaned){
+ const boundary=prepareBoundary(layer.geojson,data.radius).boundary;
+ const seen=[];
+ for(const f of data.features.filter(v=>v.properties.candidate)){
+ if(!f.properties.line){const line=[];const distance=distanceFromBoundary(boundary,f,line);f.properties.line=distance>0?line:[];}
+ const b=turf.bbox(f),area=turf.area(f);
+ for(const [g,c,size] of seen){
+ if(b[0]>c[2]||b[2]<c[0]||b[1]>c[3]||b[3]<c[1])continue;
+ try{const cut=turf.intersect(turf.featureCollection([f,g]));if(cut&&turf.area(cut)>.82*Math.max(area,size)){f.properties.overlap=true;break;}}catch{}
+ }
+ seen.push([f,b,area]);
+ }
+ data.cleaned=true;
+ }
+ return data;}
+ app.post('/api/projects/:id/facilities/share',admin,mutate(async(req,res)=>{const data=await load(req);if(!data||data.id!==req.body.analysis_id)throw Error('후보를 다시 조회하세요.');res.json({count:await publishCandidates(req.sb,data)});}));
  app.get('/api/projects/:id/facilities',admin,route(async(req,res)=>res.set('Cache-Control','no-store').json(await load(req))));
  app.post('/api/projects/:id/facilities/analyze',admin,mutate(async(req,res)=>{
   await context(req);const layer=(await rows(req,'layers',{project_id:req.params.id})).find(l=>l.id===req.body.layer_id);if(!layer)throw Error('분석할 사업지구 경계를 선택하세요.');
   const radius=Number(req.body.radius),prepared=prepareBoundary(layer.geojson,radius),raw=await source(prepared.bounds),features=analyzeBuildings(prepared,raw.features,radius),previous=await load(req),prior=new Map((previous?.features??[]).map(f=>[f.id,f.properties]));for(const f of features){const p=prior.get(f.id);if(p){f.properties.review=p.review;if(p.point_id)f.properties.point_id=p.point_id;}}
-  const data={id:randomUUID(),project_id:req.params.id,layer_id:layer.id,boundary_hash:digest(layer),radius,buffer:prepared.buffer,open_boundary:prepared.open,source_total:raw.total,fetched:raw.features.length,complete:raw.complete,analyzed_at:new Date().toISOString(),features};await save(data);res.set('Cache-Control','no-store').json(data);
+  const data={id:randomUUID(),project_id:req.params.id,layer_id:layer.id,boundary_hash:digest(layer),radius,buffer:prepared.buffer,open_boundary:prepared.open,source_total:raw.total,fetched:raw.features.length,complete:raw.complete,analyzed_at:new Date().toISOString(),features};clean(data,layer);await save(data);if(req.sb)try{await publishCandidates(req.sb,data);}catch{data.sync_error=true;}res.set('Cache-Control','no-store').json(data);
  }));
  app.post('/api/projects/:id/facilities/:fid/review',admin,mutate(async(req,res)=>{
   const data=await load(req);if(!data||data.id!==req.body.analysis_id)throw Error('분석 결과가 변경되었습니다. 다시 불러오세요.');const feature=data.features.find(f=>f.id===req.params.fid);if(!feature)throw Error('시설을 찾을 수 없습니다.');
-  if(!['미확인','확인','제외'].includes(req.body.review))throw Error('검토 상태를 확인하세요.');feature.properties.review=req.body.review;await save(data);res.json(feature);
+  if(!['미확인','확인','제외','검토필요'].includes(req.body.review))throw Error('검토 상태를 확인하세요.');if(req.sb){const {error}=await req.sb.from('survey_reviews').upsert({project_id:data.project_id,fid:String(feature.id),status:req.body.review});if(error)throw error;}feature.properties.review=req.body.review;await save(data);res.json(feature);
  }));
  app.post('/api/projects/:id/facilities/:fid/register',admin,mutate(async(req,res)=>{
   const data=await load(req);if(!data||data.id!==req.body.analysis_id)throw Error('분석 결과가 변경되었습니다.');const f=data.features.find(f=>f.id===req.params.fid);if(!f||f.properties.review==='제외')throw Error('등록할 시설을 확인하세요.');

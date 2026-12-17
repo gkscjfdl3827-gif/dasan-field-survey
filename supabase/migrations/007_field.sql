@@ -1,0 +1,16 @@
+begin;
+alter table public.photos add column if not exists bearing_deg smallint check(bearing_deg between 0 and 359);
+create or replace view public.active_photos with (security_invoker=true) as select ph.* from public.photos ph where ph.deleted_at is null and (ph.point_id is null or exists(select 1 from public.points pt where pt.id=ph.point_id and pt.project_id=ph.project_id and pt.deleted_at is null));
+create table public.survey_candidates(project_id uuid primary key references public.projects,id uuid unique not null,layer_id uuid not null references public.layers,items jsonb not null);
+alter table public.survey_candidates enable row level security;
+create policy view_candidates on public.survey_candidates for select to authenticated using(public.can_access(project_id) and exists(select 1 from public.active_layers l where l.id=layer_id and l.project_id=survey_candidates.project_id));
+create policy manage_candidates on public.survey_candidates for all to authenticated using(public.is_admin()) with check(public.is_admin());
+create table public.survey_reviews(project_id uuid references public.projects,fid text,status text not null check(status in ('확인','제외','미확인','검토필요')),primary key(project_id,fid));
+alter table public.survey_reviews enable row level security;
+create policy review_candidates on public.survey_reviews for all to authenticated using(public.can_access(project_id)) with check(public.can_access(project_id));
+revoke all on public.survey_candidates,public.survey_reviews from anon,public,authenticated;
+grant select,insert,update on public.survey_candidates,public.survey_reviews to authenticated;
+insert into storage.buckets(id,name,public) values('survey-updates','survey-updates',false);
+create policy survey_apk_read on storage.objects for select to authenticated using(bucket_id='survey-updates' and (public.is_admin() or exists(select 1 from public.assignments a where a.user_id=auth.uid())));
+create policy survey_apk_manage on storage.objects for all to authenticated using(bucket_id='survey-updates' and public.is_admin()) with check(bucket_id='survey-updates' and public.is_admin());
+commit;

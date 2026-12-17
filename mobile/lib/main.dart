@@ -21,6 +21,9 @@ import 'field_report.dart';
 import 'location_report.dart';
 import 'client_report.dart';
 import 'facility_view.dart';
+import 'package:flutter/services.dart' show MethodChannel;
+part 'upgrade.dart';
+part 'bearing.dart';
 part 'survey.dart';
 
 final local = LocalStore();
@@ -232,6 +235,9 @@ class _ProjectsState extends State<Projects> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) upgrade(context);
+    });
     load();
   }
 
@@ -262,6 +268,11 @@ class _ProjectsState extends State<Projects> {
     appBar: AppBar(
       title: const Text('내 사업'),
       actions: [
+        IconButton(
+          tooltip: '업데이트 확인',
+          onPressed: () => upgrade(context, manual: true),
+          icon: const Icon(Icons.system_update),
+        ),
         IconButton(onPressed: load, icon: const Icon(Icons.refresh)),
         IconButton(
           onPressed: () async {
@@ -364,7 +375,8 @@ Future<String?> ask(BuildContext context, String title) async {
 }
 
 class CaptureResult {
-  CaptureResult(this.path, this.at, this.position, this.note);
+  CaptureResult(this.path, this.at, this.position, this.note, this.bearing);
+  final int? bearing;
   final String path, note;
   final DateTime at;
   final Position position;
@@ -376,7 +388,11 @@ class CaptureScreen extends StatefulWidget {
     required this.surveyYear,
     required this.surveyQuarter,
     this.onShot,
+    this.previous,
+    this.initialFix,
   });
+  final Position? initialFix;
+  final Map? previous;
   final int surveyYear, surveyQuarter;
   final Future<void> Function(CaptureResult)? onShot;
   @override
@@ -387,10 +403,52 @@ class _CaptureScreenState extends State<CaptureScreen> {
   CameraController? controller;
   String? error;
   bool busy = false;
+  int? bearing;
+  Timer? compass;
+  Position? fix;
+  StreamSubscription<Position>? stream;
+  Uint8List? reference;
+  bool overlay = false;
+  Future<void> compare() async {
+    if (reference != null) {
+      setState(() => overlay = !overlay);
+      return;
+    }
+    try {
+      final photo = widget.previous!;
+      final bytes = photo['local_file'] != null
+          ? await File(photo['local_file']).readAsBytes()
+          : await sb.storage.from('originals').download(photo['storage_path']);
+      if (mounted) {
+        setState(() {
+          reference = bytes;
+          overlay = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('전 분기 사진을 불러올 수 없습니다.')));
+      }
+    }
+  }
+
   final note = TextEditingController();
   @override
   void initState() {
     super.initState();
+    fix = widget.initialFix;
+    native.invokeMethod<void>('start').catchError((_) {});
+    stream = Geolocator.getPositionStream().listen(
+      (v) => fix = v,
+      onError: (_) {},
+    );
+    compass = Timer.periodic(const Duration(milliseconds: 350), (_) async {
+      if (fix == null || busy) return;
+      final b = await sample(fix!);
+      if (mounted) setState(() => bearing = b);
+    });
     init();
   }
 
@@ -417,6 +475,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
 
   @override
   void dispose() {
+    stream?.cancel();
+    compass?.cancel();
+    native.invokeMethod<void>("stop").catchError((_) {});
     controller?.dispose();
     note.dispose();
     super.dispose();
@@ -425,29 +486,94 @@ class _CaptureScreenState extends State<CaptureScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: [
+        if (MediaQuery.orientationOf(context) == Orientation.landscape)
+          IconButton(
+            icon: const Icon(Icons.edit_note),
+            tooltip: '특이사항',
+            onPressed: () async {
+              await showDialog<void>(
+                context: context,
+                builder: (c) => AlertDialog(
+                  content: TextField(
+                    controller: note,
+                    maxLength: 500,
+                    decoration: const InputDecoration(labelText: '특이사항'),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('확인'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
       title: Text(
         widget.onShot == null
             ? '${widget.surveyYear}년 ${widget.surveyQuarter}분기 촬영'
             : '동·식물상 연속 촬영',
       ),
     ),
-    body: Column(
+    body: Flex(
+      direction: MediaQuery.orientationOf(context) == Orientation.landscape
+          ? Axis.horizontal
+          : Axis.vertical,
       children: [
         Expanded(
           child: error != null
               ? Center(child: Text(error!))
               : controller?.value.isInitialized == true
-              ? CameraPreview(controller!)
+              ? Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CameraPreview(controller!),
+                    if (overlay && reference != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Opacity(
+                            opacity: 0.36,
+                            child: Image.memory(
+                              reference!,
+                              fit: BoxFit.contain,
+                              cacheWidth: 1280,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      top: 2,
+                      child: ColoredBox(
+                        color: Colors.black54,
+                        child: Text(
+                          guide(),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                    if (widget.previous != null)
+                      Positioned(
+                        bottom: 0,
+                        child: FilledButton(
+                          onPressed: compare,
+                          child: Text(overlay ? '겹치기 해제' : '전 분기 사진 겹치기'),
+                        ),
+                      ),
+                  ],
+                )
               : const Center(child: CircularProgressIndicator()),
         ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            controller: note,
-            maxLength: 500,
-            decoration: const InputDecoration(labelText: '특이사항 (선택)'),
+        if (MediaQuery.orientationOf(context) == Orientation.portrait)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              controller: note,
+              maxLength: 500,
+              decoration: const InputDecoration(labelText: '특이사항 (선택)'),
+            ),
           ),
-        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -458,11 +584,18 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       setState(() => busy = true);
                       try {
                         final pos = await gps(),
+                            direction = await sample(pos),
                             at = DateTime.now(),
                             file = await controller!.takePicture();
                         if (widget.onShot != null) {
                           await widget.onShot!(
-                            CaptureResult(file.path, at, pos, note.text),
+                            CaptureResult(
+                              file.path,
+                              at,
+                              pos,
+                              note.text,
+                              direction,
+                            ),
                           );
                           if (context.mounted) {
                             note.clear();
@@ -476,7 +609,13 @@ class _CaptureScreenState extends State<CaptureScreen> {
                         } else if (context.mounted) {
                           Navigator.pop(
                             context,
-                            CaptureResult(file.path, at, pos, note.text),
+                            CaptureResult(
+                              file.path,
+                              at,
+                              pos,
+                              note.text,
+                              direction,
+                            ),
                           );
                         }
                       } catch (e) {

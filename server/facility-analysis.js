@@ -28,19 +28,21 @@ export function prepareBoundary(collection,radius){
  return {boundary,buffer,bounds,open:features.some(f=>/Line/.test(f.geometry.type))};
 }
 function parts(geo){const segments=[],polygons=[];turf.flattenEach(geo,f=>{if(f.geometry.type==='Polygon'){polygons.push(f);for(const ring of f.geometry.coordinates)for(let i=1;i<ring.length;i++)segments.push([ring[i-1],ring[i]]);}else if(f.geometry.type==='LineString'){const c=f.geometry.coordinates;for(let i=1;i<c.length;i++)segments.push([c[i-1],c[i]]);}});return {segments:segments.map(s=>s.map(p=>proj4('EPSG:4326',metric,p))),polygons};}
-function pointSegment(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);}
+function pointSegment(p,a,b,record){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));const d=Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);if(record)record(d,p,[a[0]+t*dx,a[1]+t*dy]);return d;}
 function crosses(a,b,c,d){const cross=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return cross(a,b,c)*cross(a,b,d)<=0&&cross(c,d,a)*cross(c,d,b)<=0&&Math.max(a[0],b[0])>=Math.min(c[0],d[0])&&Math.max(c[0],d[0])>=Math.min(a[0],b[0])&&Math.max(a[1],b[1])>=Math.min(c[1],d[1])&&Math.max(c[1],d[1])>=Math.min(a[1],b[1]);}
-export function distanceFromBoundary(boundary,building){
+export function distanceFromBoundary(boundary,building,line){
  const a=parts(boundary),b=parts(building);let best=Infinity;
  if(a.polygons.some(p=>turf.booleanIntersects(p,building)))return 0;
- for(const [p,q]of a.segments)for(const[r,s]of b.segments){if(crosses(p,q,r,s))return 0;best=Math.min(best,pointSegment(p,r,s),pointSegment(q,r,s),pointSegment(r,p,q),pointSegment(s,p,q));}
+ let min=Infinity;
+ const record=line?(d,x,y)=>{if(d<min){min=d;line.splice(0,2,...[x,y].map(v=>proj4(metric,'EPSG:4326',v).reverse()));}}:null;
+ for(const [p,q]of a.segments)for(const[r,s]of b.segments){if(crosses(p,q,r,s))return 0;best=Math.min(best,pointSegment(p,r,s,record),pointSegment(q,r,s,record),pointSegment(r,p,q,record),pointSegment(s,p,q,record));}
  return best;
 }
 export function analyzeBuildings(prepared,buildings,radius){
  const found=[];
- for(const f of buildings){try{if(!['Polygon','MultiPolygon'].includes(f.geometry?.type))continue;if(!turf.booleanIntersects(prepared.buffer,f))continue;const distance=distanceFromBoundary(prepared.boundary,f);if(!Number.isFinite(distance)||distance>radius+.5)continue;
+ for(const f of buildings){try{if(!['Polygon','MultiPolygon'].includes(f.geometry?.type))continue;if(!turf.booleanIntersects(prepared.buffer,f))continue;const line=[],distance=distanceFromBoundary(prepared.boundary,f,line);if(!Number.isFinite(distance)||distance>radius+.5)continue;
   const p=f.properties??{},classification=classifyBuilding(p),at=turf.pointOnFeature(f).geometry.coordinates;
-  found.push({...f,id:String(f.id??p.bd_mgt_sn??found.length),properties:{...p,...classification,name:p.bld_nm||p.buld_nm||(classification.category+' · '+String(f.id??found.length).slice(-6)),latitude:at[1],longitude:at[0],distance_m:Math.round(distance*10)/10,source:'브이월드 GIS건물통합정보',review:'미확인'}});
+  found.push({...f,id:String(f.id??p.bd_mgt_sn??found.length),properties:{...p,...classification,name:p.bld_nm||p.buld_nm||(classification.category+' · '+String(f.id??found.length).slice(-6)),latitude:at[1],longitude:at[0],line:distance>0?line:[],distance_m:Math.round(distance*10)/10,source:'브이월드 GIS건물통합정보',review:'미확인'}});
  }catch{/* Invalid source geometries cannot become fabricated candidates. */}}
  return found.sort((a,b)=>a.properties.distance_m-b.properties.distance_m);
 }

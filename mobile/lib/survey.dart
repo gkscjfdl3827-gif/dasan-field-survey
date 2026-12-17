@@ -379,6 +379,81 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
     }
   }
 
+  int tab = 1;
+  List<Map<String, dynamic>> candidates = [];
+  String facilityInfo = '후보 조회 중';
+  Future<void> fetchCandidates() async {
+    try {
+      final data = await sb
+          .from('survey_candidates')
+          .select()
+          .eq('project_id', pid)
+          .maybeSingle();
+      final items = List<Map<String, dynamic>>.from(data?['items'] ?? []);
+      final reviews = await sb
+          .from('survey_reviews')
+          .select()
+          .eq('project_id', pid);
+      final statuses = {for (final v in reviews) v['fid']: v['status']};
+      for (final f in items) {
+        final p = f['properties'];
+        p['review'] = statuses[f['id']] ?? p['review'];
+        if (points.any(
+          FacilitySite(
+            p['latitude'].toDouble(),
+            p['longitude'].toDouble(),
+          ).matches,
+        )) {
+          p['review'] = '확인';
+        }
+        p['color'] =
+            const {
+              '확인': '#00815a',
+              '제외': '#bd3434',
+              '검토필요': '#e77908',
+            }[p['review']] ??
+            '#536478';
+      }
+      if (mounted) {
+        setState(() {
+          candidates = items;
+          facilityInfo = '정온시설 후보 ${items.length}개 · 초록 확인 / 주황 검토 / 빨강 제외';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => facilityInfo = '후보 동기화 실패 · 연결 확인');
+    }
+  }
+
+  Future<void> mark(Map f, String status) async {
+    try {
+      await sb.from('survey_reviews').upsert({
+        'project_id': pid,
+        'fid': f['id'],
+        'status': status,
+      });
+      await fetchCandidates();
+    } catch (_) {
+      message('검토 상태 저장 실패');
+    }
+  }
+
+  Widget facilityRow(Map f) {
+    final p = f['properties'];
+    return ListTile(
+      title: Text("${p['name']} · ${p['category']}"),
+      subtitle: Text("${p['distance_m']}m · ${p['review']} · 로드뷰 보기"),
+      onTap: () => review(p['latitude'].toDouble(), p['longitude'].toDouble()),
+      trailing: PopupMenuButton<String>(
+        onSelected: (v) => mark(f, v),
+        itemBuilder: (_) => [
+          for (final v in ['확인', '검토필요', '제외', '미확인'])
+            PopupMenuItem(value: v, child: Text(v)),
+        ],
+      ),
+    );
+  }
+
   bool picking = false, reviewing = false;
   Future<void> review(double lat, double lng) async {
     final site = FacilitySite(lat, lng);
@@ -398,7 +473,41 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
         ),
       );
       if (!mounted || add != true || existing != null) return;
-      final name = await ask(context, '정온시설 이름');
+      final hit = candidates
+          .where((f) => site.matches(f['properties']))
+          .firstOrNull?['properties'];
+      if (hit?['review'] == '제외') {
+        message('먼저 제외 상태를 해제하세요.');
+        return;
+      }
+      final category = await showDialog<String>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text('시설 종류'),
+          children: [
+            for (final v in <String>{
+              if (hit != null) hit['category'],
+              '주거시설',
+              '교육시설',
+              '의료시설',
+              '종교시설',
+              '축사',
+              '양어장',
+              '기타',
+            })
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, v),
+                child: Text(v),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || category == null) return;
+      int seq = 1;
+      while (points.any((p) => p['name'].toString().contains('R-$seq ·'))) {
+        seq++;
+      }
+      final name = await ask(context, 'R-$seq 시설명 · 특이사항');
       if (!mounted ||
           name == null ||
           name.trim().isEmpty ||
@@ -406,7 +515,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
         return;
       }
       final point = {
-        ...site.point(name),
+        ...site.point('R-$seq · $category · $name'),
         'id': const Uuid().v4(),
         'project_id': pid,
         'created_by': user,
@@ -420,6 +529,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
       setState(() {
         if (!points.any((p) => p['id'] == point['id'])) points.add(point);
         selected = point;
+        tab = 1;
         ecology = false;
       });
       message('정온시설을 기기에 저장했습니다. 전송 상태를 확인하세요.');
@@ -469,12 +579,17 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
     final surveyYear = year, surveyQuarter = quarter;
     setState(() => busy = true);
     try {
-      await gps();
+      final startFix = await gps();
+      final history = periodPhotos(
+        previous: true,
+      ).where((p) => prior(p, point['id'], surveyYear, surveyQuarter)).toList();
       if (!mounted) return;
       final shot = await Navigator.push<CaptureResult>(
         context,
         MaterialPageRoute(
           builder: (_) => CaptureScreen(
+            initialFix: startFix,
+            previous: history.lastOrNull,
             surveyYear: surveyYear,
             surveyQuarter: surveyQuarter,
           ),
@@ -506,6 +621,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
         ),
         'sha256': sha256.convert(bytes).toString(),
         'storage_path': '$pid/$uid/$id.jpg',
+        if (shot.bearing != null) 'bearing_deg': shot.bearing,
         'note': shot.note,
         'source': 'camera',
         'time_source': 'device',
@@ -530,12 +646,13 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
     final y = year, q = quarter;
     setState(() => busy = true);
     try {
-      await gps();
+      final firstFix = await gps();
       if (!mounted) return;
       await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => CaptureScreen(
+            initialFix: firstFix,
             surveyYear: y,
             surveyQuarter: q,
             onShot: (shot) async {
@@ -561,6 +678,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                 'distance_m': null,
                 'sha256': sha256.convert(bytes).toString(),
                 'storage_path': '$pid/$uid/$id.jpg',
+                if (shot.bearing != null) 'bearing_deg': shot.bearing,
                 'note': shot.note,
                 'source': 'camera',
                 'time_source': 'device',
@@ -828,14 +946,19 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
     );
   }
 
-  List<Map<String, dynamic>> periodPhotos({bool selectedOnly = false}) {
+  List<Map<String, dynamic>> periodPhotos({
+    bool selectedOnly = false,
+    bool previous = false,
+  }) {
+    final y = previous && quarter == 1 ? year - 1 : year,
+        q = previous ? (quarter == 1 ? 4 : quarter - 1) : quarter;
     final result = <String, Map<String, dynamic>>{};
     for (final p in photos) {
-      if (p['year'] == year && p['quarter'] == quarter) result[p['id']] = p;
+      if (p['year'] == y && p['quarter'] == q) result[p['id']] = p;
     }
     for (final row in queue.where((r) => r['kind'] == 'photo')) {
       final p = Map<String, dynamic>.from(jsonDecode(row['payload'] as String));
-      if (p['year'] == year && p['quarter'] == quarter) {
+      if (p['year'] == y && p['quarter'] == q) {
         result.putIfAbsent(
           p['id'],
           () => {
@@ -1038,6 +1161,9 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final shots = periodPhotos();
+    final done = shots.map((p) => p['point_id']).toSet();
+    final missing = points.where((p) => !done.contains(p['id'])).toList();
     final filtered = periodPhotos(selectedOnly: true);
     final ecologyPoints = periodPhotos()
         .where(
@@ -1088,6 +1214,32 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
           ),
         ],
       ),
+      bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        currentIndex: tab,
+        selectedItemColor: const Color(0xff16736b),
+        unselectedItemColor: Colors.blueGrey,
+        onTap: (v) {
+          if (!busy) {
+            setState(() {
+              tab = v;
+              ecology = v == 3;
+              picking = false;
+              if (v == 2) {
+                follow = false;
+                unawaited(fetchCandidates());
+              }
+            });
+          }
+        },
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.map), label: '지도'),
+          BottomNavigationBarItem(icon: Icon(Icons.place), label: '측정지점'),
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: '정온시설'),
+          BottomNavigationBarItem(icon: Icon(Icons.eco), label: '동식물상'),
+          BottomNavigationBarItem(icon: Icon(Icons.checklist), label: '조사현황'),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: Column(
@@ -1112,33 +1264,19 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                 ],
               ),
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() => ecology = false),
-                    icon: Icon(
-                      ecology ? Icons.location_on_outlined : Icons.location_on,
-                    ),
-                    label: const Text('측정지점'),
-                  ),
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() => ecology = true),
-                    icon: Icon(ecology ? Icons.eco : Icons.eco_outlined),
-                    label: const Text('동·식물상'),
-                  ),
-                ),
-              ],
-            ),
             Expanded(
-              flex: 3,
+              flex: tab == 0 ? 10 : 3,
               child: KakaoSurveyMap(
+                candidates: tab == 2 ? candidates : const [],
+                arrows: [
+                  for (final p in shots)
+                    if (p['bearing_deg'] != null)
+                      {
+                        'lat': p['latitude'],
+                        'lng': p['longitude'],
+                        'b': p['bearing_deg'],
+                      },
+                ],
                 points: [...points, ...ecologyPoints],
                 layers: layers,
                 enabled: enabled,
@@ -1151,9 +1289,11 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                   if (busy) return;
                   setState(() {
                     if (id.startsWith('ecology-')) {
+                      tab = 3;
                       ecology = true;
                     } else {
                       ecology = false;
+                      tab = 1;
                       selected = points.firstWhere((p) => p['id'] == id);
                     }
                   });
@@ -1162,8 +1302,9 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
               ),
             ),
             Expanded(
-              flex: 3,
+              flex: tab == 0 ? 2 : 4,
               child: ListView(
+                key: ValueKey(tab),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                 children: [
                   if (picking) const Text('지도에서 정온시설로 등록할 건물을 누르세요.'),
@@ -1212,170 +1353,194 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  if (!ecology)
+                  if (tab == 2) ...[
+                    Text(facilityInfo),
+                    ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: candidates.length,
+                      itemBuilder: (_, i) => facilityRow(candidates[i]),
+                    ),
+                  ] else if (tab == 4) ...[
+                    Text(
+                      '$year년 $quarter분기 · 사진 등록 ${points.length - missing.length}/${points.length} · 미촬영 ${missing.length}',
+                    ),
+                    for (final p in missing)
+                      ListTile(
+                        title: Text(p['name']),
+                        trailing: const Icon(Icons.camera_alt),
+                        onTap: () => setState(() {
+                          tab = 1;
+                          selected = p;
+                          ecology = false;
+                        }),
+                      ),
+                  ] else if (tab != 0) ...[
+                    if (!ecology)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: selected?['id'],
+                          hint: const Text('지도에서 지점을 누르거나 여기서 선택'),
+                          items: points
+                              .map(
+                                (p) => DropdownMenuItem<String>(
+                                  value: p['id'],
+                                  child: Text(
+                                    '${p['name']} · ${p['address']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: busy
+                              ? null
+                              : (id) => setState(
+                                  () => selected = points.firstWhere(
+                                    (p) => p['id'] == id,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    if (!ecology && selected != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                selected!['address'] ?? '',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => launchUrl(
+                                Uri.parse(
+                                  'https://map.kakao.com/link/to/${Uri.encodeComponent(selected!['name'])},${selected!['latitude']},${selected!['longitude']}',
+                                ),
+                                mode: LaunchMode.externalApplication,
+                              ),
+                              icon: const Icon(Icons.directions),
+                              label: const Text('길찾기'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          onPressed: busy || year <= 2020
+                              ? null
+                              : () => setState(() => year--),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Text('$year년'),
+                        IconButton(
+                          onPressed: busy || year >= 2200
+                              ? null
+                              : () => setState(() => year++),
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                        DropdownButton<int>(
+                          value: quarter,
+                          items: List.generate(
+                            4,
+                            (i) => DropdownMenuItem(
+                              value: i + 1,
+                              child: Text('${i + 1}분기'),
+                            ),
+                          ),
+                          onChanged: busy
+                              ? null
+                              : (q) => setState(() => quarter = q!),
+                        ),
+                        Text(' · ${filtered.length}장'),
+                      ],
+                    ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: selected?['id'],
-                        hint: const Text('지도에서 지점을 누르거나 여기서 선택'),
-                        items: points
-                            .map(
-                              (p) => DropdownMenuItem<String>(
-                                value: p['id'],
-                                child: Text(
-                                  '${p['name']} · ${p['address']}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: busy
-                            ? null
-                            : (id) => setState(
-                                () => selected = points.firstWhere(
-                                  (p) => p['id'] == id,
-                                ),
-                              ),
-                      ),
-                    ),
-                  if (!ecology && selected != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              selected!['address'] ?? '',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 52),
+                              ),
+                              onPressed: (!ecology && selected == null) || busy
+                                  ? null
+                                  : ecology
+                                  ? captureEcology
+                                  : capture,
+                              icon: const Icon(Icons.camera_alt),
+                              label: const Text('사진 촬영', maxLines: 1),
                             ),
                           ),
-                          TextButton.icon(
-                            onPressed: () => launchUrl(
-                              Uri.parse(
-                                'https://map.kakao.com/link/to/${Uri.encodeComponent(selected!['name'])},${selected!['latitude']},${selected!['longitude']}',
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 52),
                               ),
-                              mode: LaunchMode.externalApplication,
+                              onPressed: (!ecology && selected == null) || busy
+                                  ? null
+                                  : importPhotos,
+                              icon: const Icon(Icons.photo_library_outlined),
+                              label: const Text('사진 추가', maxLines: 1),
                             ),
-                            icon: const Icon(Icons.directions),
-                            label: const Text('길찾기'),
                           ),
                         ],
                       ),
                     ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        onPressed: busy || year <= 2020
-                            ? null
-                            : () => setState(() => year--),
-                        icon: const Icon(Icons.chevron_left),
+                    if (busy) const LinearProgressIndicator(),
+                    if (ecology)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('지점 등록 없이 연속 촬영 · 사진마다 촬영 위치 저장'),
                       ),
-                      Text('$year년'),
-                      IconButton(
-                        onPressed: busy || year >= 2200
-                            ? null
-                            : () => setState(() => year++),
-                        icon: const Icon(Icons.chevron_right),
+                    if (!ecology && selected == null)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('촬영할 지점을 먼저 선택하세요.'),
                       ),
-                      DropdownButton<int>(
-                        value: quarter,
-                        items: List.generate(
-                          4,
-                          (i) => DropdownMenuItem(
-                            value: i + 1,
-                            child: Text('${i + 1}분기'),
-                          ),
-                        ),
-                        onChanged: busy
-                            ? null
-                            : (q) => setState(() => quarter = q!),
-                      ),
-                      Text(' · ${filtered.length}장'),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 52),
+                    filtered.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Center(
+                              child: Text('$year년 $quarter분기 사진이 없습니다.'),
                             ),
-                            onPressed: (!ecology && selected == null) || busy
-                                ? null
-                                : ecology
-                                ? captureEcology
-                                : capture,
-                            icon: const Icon(Icons.camera_alt),
-                            label: const Text('사진 촬영', maxLines: 1),
+                          )
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: filtered.length,
+                            itemBuilder: (ctx, i) {
+                              final p = filtered[i],
+                                  point = points
+                                      .where((x) => x['id'] == p['point_id'])
+                                      .firstOrNull;
+                              return SurveyPhotoTile(
+                                key: ValueKey('${p['id']}-${p['pending']}'),
+                                photo: p,
+                                onDelete:
+                                    isAdmin ||
+                                        p['created_by'] == uid ||
+                                        p['pending'] == true
+                                    ? () => deleteResource('photos', p)
+                                    : null,
+                                pointName: p['kind'] == 'ecology'
+                                    ? '동·식물상'
+                                    : point?['name'] ?? '지점',
+                              );
+                            },
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 52),
-                            ),
-                            onPressed: (!ecology && selected == null) || busy
-                                ? null
-                                : importPhotos,
-                            icon: const Icon(Icons.photo_library_outlined),
-                            label: const Text('사진 추가', maxLines: 1),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (busy) const LinearProgressIndicator(),
-                  if (ecology)
-                    const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text('지점 등록 없이 연속 촬영 · 사진마다 촬영 위치 저장'),
-                    ),
-                  if (!ecology && selected == null)
-                    const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text('촬영할 지점을 먼저 선택하세요.'),
-                    ),
-                  filtered.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Center(
-                            child: Text('$year년 $quarter분기 사진이 없습니다.'),
-                          ),
-                        )
-                      : ListView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: filtered.length,
-                          itemBuilder: (ctx, i) {
-                            final p = filtered[i],
-                                point = points
-                                    .where((x) => x['id'] == p['point_id'])
-                                    .firstOrNull;
-                            return SurveyPhotoTile(
-                              key: ValueKey('${p['id']}-${p['pending']}'),
-                              photo: p,
-                              onDelete:
-                                  isAdmin ||
-                                      p['created_by'] == uid ||
-                                      p['pending'] == true
-                                  ? () => deleteResource('photos', p)
-                                  : null,
-                              pointName: p['kind'] == 'ecology'
-                                  ? '동·식물상'
-                                  : point?['name'] ?? '지점',
-                            );
-                          },
-                        ),
+                  ],
                 ],
               ),
             ),
@@ -1436,7 +1601,9 @@ class _SurveyPhotoTileState extends State<SurveyPhotoTile> {
                 ),
         ),
       ),
-      title: Text('${widget.pointName} · ${photoSource(p)}'),
+      title: Text(
+        '${widget.pointName} · ${photoSource(p)} · ${bearingText(p['bearing_deg'])}',
+      ),
       subtitle: Text(
         '${photoTime(p)}\n지점 이격 ${meters(p['distance_m'])}${p['pending'] == true ? ' · 전송 대기' : ''}${p['queue_error'] != null ? ' · 전송 오류' : ''}',
       ),

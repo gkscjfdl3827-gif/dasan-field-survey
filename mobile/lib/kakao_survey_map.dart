@@ -19,9 +19,12 @@ class KakaoSurveyMap extends StatefulWidget {
     this.reportMode = false,
     this.basemap,
     this.onTiles,
+    this.arrows = const [],
+    this.candidates = const [],
     this.onReview,
     this.picking = false,
   });
+  final List arrows, candidates;
   final List<dynamic> points, layers;
   final Set<String> enabled;
   final Position? position;
@@ -137,6 +140,8 @@ class KakaoSurveyMapState extends State<KakaoSurveyMap> {
     final p = widget.position;
     final data = {
       'points': widget.points,
+      'arrows': widget.arrows,
+      'analysis': {'buildings': widget.candidates},
       'key': const String.fromEnvironment('VWORLD_KEY'),
       'report': widget.reportMode,
       if (widget.onReview != null)

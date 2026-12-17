@@ -1,3 +1,4 @@
+import {distribute} from './mobile-sync.js';
 import express from 'express';
 import {installFacilityRoutes} from './facility-routes.js';
 import {displayName} from '../admin/display-name.js';
@@ -59,6 +60,7 @@ async function rows(req,table,filters={}){
 }
 async function insert(req,table,values){if(demo){const rr=values.map(r=>({id:randomUUID(),...r}));db[table].push(...rr);await save();return rr;}const {data,error}=await req.sb.from(table).insert(values).select();if(error)throw error;return data;}
 const route=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){fail(res,e);}};
+app.post('/api/mobile/publish',admin,route(async(req,res)=>res.json(await distribute(req.sb,root))));
 installFacilityRoutes(app,{admin,route,rows,insert,getKey:geocodingKey,dataDir});
 app.get('/api/geocoding/config',admin,route(async(req,res)=>{res.set('Cache-Control','no-store').json({configured:!!await geocodingKey(),provider:'VWorld'});}));
 app.post('/api/geocoding/config',admin,route(async(req,res)=>{const key=String(req.body.key??'').trim();if(key.length<16||key.length>300||/\s/.test(key)||key.startsWith('sb_'))throw Error('Supabase 키가 아닌 브이월드 지도 API 인증키를 입력하세요.');await fs.mkdir(dataDir,{recursive:true});await fs.writeFile(geocodingFile,JSON.stringify({key}),{mode:0o600});res.set('Cache-Control','no-store').json({configured:true,provider:'VWorld'});}));
