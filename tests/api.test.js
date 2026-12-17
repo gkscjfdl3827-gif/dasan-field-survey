@@ -18,8 +18,8 @@ test('local demo API: auth, upload replay, PDF/HWPX/ZIP export',async()=>{
   const page=await fetch(`http://127.0.0.1:${port}/`);assert.equal(page.headers.get('referrer-policy'),'strict-origin-when-cross-origin');const html=await page.text();assert.ok(html.includes('id="pointMap"'));assert.ok(!html.includes('leaflet.js'));assert.ok(!html.includes('<button>엑셀 불러오기</button>'));
   const project=(await (await get('/projects')).json())[0],data=await(await get(`/projects/${project.id}/data`)).json(),point=data.points[0];
   const systems=await(await get('/coordinate-systems')).json();assert.equal(systems.length,23);
-  const layerFile=new FormData();layerFile.append('file',new Blob(['999\nEPSG:5186\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n200000\n20\n600000\n11\n200100\n21\n600100\n0\nENDSEC\n0\nEOF\n']),'boundary.dxf');
-  const layerPreview=await(await get(`/projects/${project.id}/layer-preview`,{method:'POST',body:layerFile})).json();assert.equal(layerPreview.selected,'EPSG:5186');assert.equal(layerPreview.candidates.length,1);
+  const layerFile=new FormData();layerFile.append('file',new Blob(['999\nEPSG:5186\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n200000\n20\n551900\n11\n200100\n21\n552000\n0\nENDSEC\n0\nEOF\n']),'boundary.dxf');
+  const layerPreview=await(await get(`/projects/${project.id}/layer-preview`,{method:'POST',body:layerFile})).json();assert.equal(layerPreview.selected,'EPSG:5186');assert.equal(layerPreview.candidates[0].crs,'EPSG:5186');assert.ok(layerPreview.candidates[0].distance_m<3000);
   const beforeLayers=(await(await get(`/projects/${project.id}/data`)).json()).layers.length;assert.equal(beforeLayers,0,'preview does not persist layers');
   layerFile.append('crs','AUTO');const layer=await(await get(`/projects/${project.id}/layers`,{method:'POST',body:layerFile})).json();assert.equal(layer[0].source_crs,'EPSG:5186');assert.ok(Math.abs(layer[0].geojson.features[0].geometry.coordinates[0][0]-127)<.00001);
   assert.equal((await(await get('/geocoding/config')).json()).configured,false);

@@ -40,7 +40,7 @@ export function pointRows(buffer,{allowAddressOnly=false}={}) {
 }
 proj4.defs('EPSG:5186','+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs');
 proj4.defs('EPSG:5179','+proj=tmerc +lat_0=38 +lon_0=127.5 +k=0.9996 +x_0=1000000 +y_0=2000000 +ellps=GRS80 +units=m +no_defs');
-export function parseLayer(text,extension,crs='EPSG:4326') {
+export function parseLayer(text,extension,crs='EPSG:4326',raw=false) {
  const features=[];
  const feature=(type,coordinates)=>features.push({type:'Feature',properties:{},geometry:{type,coordinates}});
  if(extension==='kml') {
@@ -58,14 +58,14 @@ export function parseLayer(text,extension,crs='EPSG:4326') {
    for(const e of drawing.entities??[]) {
      if(['LINE','LWPOLYLINE','POLYLINE'].includes(e.type)&&e.vertices?.length>=2){
        if(e.vertices.some(v=>v.bulge))throw Error('곡선 bulge DXF는 직선으로 변환한 뒤 등록하세요.');
-       const coords=e.vertices.map(v=>proj4(crs,'EPSG:4326',[v.x,v.y]));
+       const coords=e.vertices.map(v=>raw?[v.x,v.y]:proj4(crs,'EPSG:4326',[v.x,v.y]));
        if(e.shape)coords.push(coords[0]); feature('LineString',coords);
-     }else if(e.type==='POINT')feature('Point',proj4(crs,'EPSG:4326',[e.position.x,e.position.y]));
+     }else if(e.type==='POINT')feature('Point',raw?[e.position.x,e.position.y]:proj4(crs,'EPSG:4326',[e.position.x,e.position.y]));
    }
  }else throw Error('KML 또는 ASCII DXF를 선택하세요.');
  if(!features.length)throw Error('지원 도형이 없습니다. KML 점·선·경계, DXF POINT/LINE/POLYLINE 지원');
  const check=c=>Array.isArray(c[0])?c.forEach(check):(()=>{if(c.length<2||!c.every(Number.isFinite)||Math.abs(c[0])>180||Math.abs(c[1])>90)throw Error('좌표계 또는 좌표 범위 오류');})();
- features.forEach(f=>check(f.geometry.coordinates));
+ if(!raw)features.forEach(f=>check(f.geometry.coordinates));
  return {type:'FeatureCollection',features};
 }
 export const escapeXml=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));

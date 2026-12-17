@@ -3,7 +3,7 @@ import express from 'express';
 import {installFacilityRoutes} from './facility-routes.js';
 import {displayName} from '../admin/display-name.js';
 import {installPasswordReset} from './password-reset.js';
-import {coordinateSystems,layerCandidates,selectLayer} from './layer-crs.js';
+import {coordinateSystems,layerCandidates,selectLayer,recommended,recoverDrawing} from './layer-crs.js';
 import multer from 'multer';
 import {createClient} from '@supabase/supabase-js';
 import {randomUUID,createHash} from 'node:crypto';
@@ -77,7 +77,18 @@ app.delete('/api/projects/:id/assignments/:uid',admin,route(async(req,res)=>{if(
 app.get('/api/projects/:id/data',route(async(req,res)=>{const id=req.params.id,project=(await rows(req,'projects',{id}))[0];if(!project)return res.sendStatus(404);const [points,photos,layers]=await Promise.all(['points','photos','layers'].map(t=>rows(req,t,{project_id:id})));res.json({project,points,photos,layers});}));
 app.post('/api/projects/:id/import',admin,upload.single('file'),route(async(req,res)=>{const points=pointRows(req.file.buffer).map(p=>({...p,category:p.category??categoryFor(p.name),project_id:req.params.id,created_by:req.user.id}));res.json(await insert(req,'points',points));}));
 app.get('/api/coordinate-systems',admin,(_,res)=>res.json(coordinateSystems));
-app.post('/api/projects/:id/layer-preview',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase();const points=await rows(req,'points',{project_id:req.params.id});const candidates=layerCandidates(req.file.buffer.toString('utf8'),ext,points);let selected=null;try{selected=selectLayer(req.file.buffer.toString('utf8'),ext,'AUTO',points).crs;}catch{}res.json({candidates,selected});}));
+app.post('/api/projects/:id/layers/:layer/recheck',admin,route(async(req,res)=>{
+ const project_id=req.params.id;
+ const source=(await rows(req,'layers',{project_id})).find(l=>l.id===req.params.layer);
+ if(!source||!source.name.toLowerCase().endsWith('.dxf'))throw Error('DXF 구역계를 확인하세요.');
+ const raw=recoverDrawing(source);
+ const candidates=layerCandidates(raw,'dxf',await rows(req,'points',{project_id}));
+ if(!req.body.crs)return res.json({candidates,selected:recommended(candidates)?.crs??null});
+ const chosen=candidates.find(c=>c.crs===req.body.crs);
+ if(!chosen||chosen.crs===source.source_crs)throw Error('기존 좌표계와 다른 후보를 선택하세요.');
+ res.json(await insert(req,'layers',[{project_id,name:displayName(source.name).replace(/\.dxf$/i,'_보정.dxf'),source_crs:chosen.crs,geojson:chosen.geojson}]));
+}));
+app.post('/api/projects/:id/layer-preview',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase();const points=await rows(req,'points',{project_id:req.params.id});const candidates=layerCandidates(req.file.buffer.toString('utf8'),ext,points);res.json({candidates,selected:recommended(candidates)?.crs??null});}));
 app.post('/api/projects/:id/layers',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase(),points=await rows(req,'points',{project_id:req.params.id}),result=selectLayer(req.file.buffer.toString('utf8'),ext,req.body.crs??'AUTO',points);res.json(await insert(req,'layers',[{project_id:req.params.id,name:displayName(req.file.originalname),source_crs:result.crs,geojson:result.geojson}]));}));
 app.get('/api/projects/:id/trash',route(async(req,res)=>{if(demo)return res.json(['points','photos','layers'].flatMap(type=>db[type].filter(r=>r.project_id===req.params.id&&r.deleted_at).map(r=>({...r,resource_type:type,label:r.name??(r.category??'사진')+' · '+(r.captured_at??r.uploaded_at??'')}))));res.json(await rows(req,'trash_items',{project_id:req.params.id}));}));
 async function setDeleted(req,deleted){const type=req.params.type,id=req.params.rid;if(!['points','photos','layers'].includes(type))throw Error('자료 종류를 확인하세요.');if(!demo){const {data,error}=await req.sb.from(type).select('id,project_id').eq('id',id).eq('project_id',req.params.id).single();if(error||!data)throw Error('자료에 접근할 수 없습니다.');const result=await req.sb.rpc('set_resource_deleted',{p_type:type,p_id:id,p_deleted:deleted});if(result.error)throw result.error;return;}

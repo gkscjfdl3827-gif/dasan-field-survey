@@ -18,3 +18,18 @@ test('ambiguous central belt datums require review rather than silent selection'
 test('local drawing origin and unsupported CRS are rejected',()=>{
  assert.throws(()=>selectLayer(dxf([10,20]),'dxf','AUTO'),/候補|후보/);assert.throws(()=>selectLayer(dxf([10,20]),'dxf','EPSG:999999'));
 });
+test('swapped millimetre uploads and robust fallback',()=>{
+ const [x,y]=proj4('EPSG:4326','EPSG:5186',[127.1,37.5]);
+ const text=dxf([y*1000,x*1000]);
+ const best=layerCandidates(text,'dxf',[point,point,{latitude:34,longitude:128}])[0];
+ assert.equal(best.crs,'EPSG:5186/YX/mm');
+ assert.deepEqual(selectLayer(text,'dxf',best.crs).geojson,best.geojson);
+});
+test('wrong embedded declaration is demoted and saved layer can be recovered',async()=>{
+ const {recoverDrawing}=await import('../server/layer-crs.js');
+ const xy=proj4('EPSG:4326','EPSG:5186',[127.1,37.5]);
+ const source=dxf(xy,'EPSG:5187');
+ const wrong=selectLayer(source,'dxf','EPSG:5187');
+ const raw=recoverDrawing({geojson:wrong.geojson,source_crs:wrong.crs});
+ for(const input of [source,raw])assert.equal(layerCandidates(input,'dxf',[point])[0].crs,'EPSG:5186');
+});
