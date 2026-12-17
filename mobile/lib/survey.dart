@@ -1292,6 +1292,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
             Expanded(
               flex: tab == 0 ? 10 : 3,
               child: KakaoSurveyMap(
+                projectScope: pid,
                 candidates: tab == 2 && showBuildings ? candidates : const [],
                 arrows: !showPins
                     ? const []

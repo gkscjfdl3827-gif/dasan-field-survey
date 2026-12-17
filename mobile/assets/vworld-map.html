@@ -11,12 +11,105 @@ let interaction='browse',arrowSig;const arrows=L.layerGroup().addTo(map);
 map.on('click',e=>{if(interaction==='roadview'&&!reportMode)post({type:'pick',latitude:e.latlng.lat,longitude:e.latlng.lng});});
 let tiles,base='Satellite',key='',analysisRendered='',analysisGroup=L.featureGroup().addTo(map),rendered='',fitted=false,wasFollow=false,reportMode=false,features=L.featureGroup().addTo(map),markerRecords=[],beacon,accuracy,errors=0;
 function error(s){const n=document.getElementById('error');n.textContent=s;n.style.display=s?'block':'none';post({type:'error',message:s});}
-function setBase(type){base=type;if(tiles)tiles.remove();document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('active',b.dataset.type===type));errors=0;if(!key){error('브이월드 인증키를 연결하세요.');return;}error('');tiles=L.tileLayer('https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/'+type+'/{z}/{y}/{x}.'+(type==='Satellite'?'jpeg':'png'),{maxZoom:19,minZoom:6,attribution:'© <a href="https://www.vworld.kr" target="_blank">VWorld</a>',keepBuffer:1}).addTo(map);tiles.on('tileerror',()=>{if(++errors===3)error('지도 연결을 확인하세요. 인증키·허용 도메인 또는 인터넷 연결 문제입니다.');});tiles.on('load',()=>post({type:'tiles',loaded:errors===0}));post({type:'basemap',value:base});}
+// Match satellite edges at a fixed zoom. Keep all source geometries in WGS84.
+function sampleTiles(buildings){
+ const groups=new Map();
+ function visit(coords){
+  if(!Array.isArray(coords)||!coords.length)return;
+  if(!Number.isFinite(coords[0]?.[0])){coords.forEach(visit);return;}
+  const ring=coords.map(([lng,lat])=>map.project([lat,lng],18));
+  const center=ring.reduce((a,b)=>a.add(b),L.point(0,0)).divideBy(ring.length*256).floor();
+  const id=center.x+','+center.y;
+  if(!groups.has(id))groups.set(id,{x:center.x,y:center.y,rings:[]});
+  groups.get(id).rings.push(ring);
+ }
+ for(const f of buildings)if(f.properties.candidate!==false)visit(f.geometry.coordinates);
+ return [...groups.values()].sort((a,b)=>b.rings.length-a.rings.length).slice(0,10);
+}
+function edgeScores({x,y,rings},rgba){
+ const points=[];
+ for(const r of rings)for(let i=1;i<r.length;i++){
+  const a=r[i-1],b=r[i],n=Math.min(400,Math.ceil(a.distanceTo(b)));
+  for(let j=0;j<n;j++){
+   const u=Math.floor(a.x+(b.x-a.x)*j/n)-256*x,v=Math.floor(a.y+(b.y-a.y)*j/n)-256*y;
+   if(u>=12&&v>=12&&u<244&&v<244)points.push(v*256+u);
+  }
+ }
+ if(points.length<150||rings.length<3)return null;
+ const grad=new Float32Array(65536);
+ for(let i=257;i<65279;i++){
+  let sum=0;
+  for(let c=i*4;c<i*4+3;c++)sum+=(rgba[c+4]-rgba[c-4])**2+(rgba[c+1024]-rgba[c-1024])**2;
+  grad[i]=Math.min(60,Math.sqrt(sum)/2);
+ }
+ const scores=[];
+ for(let dy=-10;dy<=10;dy++)for(let dx=-10;dx<=10;dx++){
+  let sum=0;for(const i of points)sum+=grad[i+dy*256+dx];
+  scores.push(sum/points.length);
+ }
+ return scores;
+}
+function consensus(rows){
+ if(rows.length<5)return null;
+ const scores=rows[0].map((_,i)=>rows.reduce((s,r)=>s+r[i],0)/rows.length);
+ const peak=scores.indexOf(Math.max(...scores)),dx=peak%21-10,dy=Math.floor(peak/21)-10;
+ const support=rows.filter(r=>r[peak]>r[220]*1.04).length;
+ if(Math.max(Math.abs(dx),Math.abs(dy))>=10||support<Math.ceil(rows.length*.6)||scores[peak]<=scores[220]*1.09)return null;
+ return [dx,dy];
+}
+async function tileScore(tile){
+ const response=await fetch('https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/Satellite/18/'+tile.y+'/'+tile.x+'.jpeg',{signal:AbortSignal.timeout(9000)});
+ if(!response.ok)return null;
+ const img=await createImageBitmap(await response.blob());
+ try{
+  if(img.width!==256||img.height!==256)return null;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+  const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+  return edgeScores(tile,ctx.getImageData(0,0,256,256).data);
+ }finally{img.close();}
+}
+const align=document.createElement('button');
+align.style.cssText='position:absolute;left:8px;top:54px;z-index:850;border:1px solid #ccc;border-radius:7px;background:white;color:#104953;padding:7px;font:bold 12px sans-serif';
+align.hidden=true;document.body.append(align);
+let currentAnalysis={},scope='',shift=null,busy=false,feedback='';
+function alignmentUI(){
+ align.hidden=reportMode||base!=='Satellite'||!currentAnalysis.buildings?.length;
+ align.disabled=busy;
+ align.textContent=busy?'영상 비교 중…':shift?'외곽선 보정 중 · 원복':feedback||'외곽선 자동 맞춤';
+ align.title='위성영상 표시만 변경합니다. 거리와 등록 좌표는 유지됩니다.';
+}
+align.onclick=async()=>{
+ const previous=scope;
+ if(!shift){
+  busy=true;alignmentUI();
+  const results=await Promise.allSettled(sampleTiles(currentAnalysis.buildings).map(tileScore));
+  busy=false;
+  if(previous!==scope){alignmentUI();return;}
+  const rows=results.map(r=>r.value).filter(Boolean);
+  shift=consensus(rows);
+  feedback=rows.length<5?'영상 표본 부족 · 재시도':'일관된 차이 없음 · 재시도';
+ }else{shift=null;feedback='';}
+ try{if(shift)localStorage.setItem(scope,JSON.stringify(shift));else localStorage.removeItem(scope);}catch{}
+ drawAnalysis(currentAnalysis);
+};
+function drawAnalysis(data){
+ currentAnalysis=data;
+ const nextScope='sat-align-v1:'+data.scope;
+ if(scope!==nextScope){
+  scope=nextScope;shift=null;feedback='';
+  try{const v=JSON.parse(localStorage.getItem(scope));if(data.scope&&Array.isArray(v)&&v.length===2&&v.every(n=>Number.isInteger(n)&&Math.abs(n)<10))shift=v;}catch{}
+ }
+ alignmentUI();
+ const offset=base==='Satellite'&&!reportMode?shift:null;
+ const d={analysis:data};
+ const asig=JSON.stringify([data,offset]);if(asig!==analysisRendered){analysisRendered=asig;analysisGroup.clearLayers();if(d.analysis?.buffer)L.geoJSON(d.analysis.buffer,{style:{color:'#f39124',weight:2,dashArray:'7 5',fillOpacity:.08},interactive:false}).addTo(analysisGroup);for(const f of d.analysis?.buildings??[]){const p=f.properties??{};const layer=L.geoJSON(f,{smoothFactor:0,coordsToLatLng:([lng,lat])=>offset?map.unproject(map.project([lat,lng],18).add(offset),18):L.latLng(lat,lng),style:{color:p.color||'#777',weight:p.overlap?0:0.65,fillColor:p.color||'#777',fillOpacity:.32}}).addTo(analysisGroup);const box=document.createElement('div'),label=document.createElement('strong'),info=document.createElement('p'),road=document.createElement('button');label.textContent=p.name+' · '+p.category;info.textContent=p.distance_m+'m · '+p.basis;road.textContent='로드뷰 확인';road.onclick=()=>post({type:'roadview',latitude:p.latitude,longitude:p.longitude,name:p.name,facilityId:f.id});box.append(label,info,road);layer.bindPopup(box);if(p.line?.length===2){let connector;layer.on('popupopen',()=>{connector=L.polyline(p.line,{color:'#ffcc00',weight:3,dashArray:'6 4',interactive:false}).addTo(analysisGroup);});layer.on('popupclose',()=>{if(connector)analysisGroup.removeLayer(connector);});}}}
+}
+function setBase(type){base=type;drawAnalysis(currentAnalysis);if(tiles)tiles.remove();document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('active',b.dataset.type===type));errors=0;if(!key){error('브이월드 인증키를 연결하세요.');return;}error('');tiles=L.tileLayer('https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/'+type+'/{z}/{y}/{x}.'+(type==='Satellite'?'jpeg':'png'),{maxZoom:19,minZoom:6,attribution:'© <a href="https://www.vworld.kr" target="_blank">VWorld</a>',keepBuffer:1}).addTo(map);tiles.on('tileerror',()=>{if(++errors===3)error('지도 연결을 확인하세요. 인증키·허용 도메인 또는 인터넷 연결 문제입니다.');});tiles.on('load',()=>post({type:'tiles',loaded:errors===0}));post({type:'basemap',value:base});}
 document.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>setBase(b.dataset.type));
 map.on('dragstart',()=>post({type:'pan'}));
 window.renderSurvey=d=>{interaction=d.interaction||'browse';if(d.key!==undefined&&key!==d.key){key=d.key;setBase(d.basemap||base);}else if(!tiles&&d.key)setBase(d.basemap||base);if(d.basemap&&base!==d.basemap)setBase(d.basemap);reportMode=!!d.report;document.getElementById('types').style.display=reportMode?'none':'flex';document.getElementById('north').style.top=reportMode?'10px':'62px';
  const next=JSON.stringify(d.arrows||[]);if(next!==arrowSig){arrowSig=next;arrows.clearLayers();for(const {lat,lng,b} of d.arrows||[]){if(![lat,lng,b].every(Number.isFinite))continue;const el=document.createElement('div');el.textContent='▲';el.style.cssText='color:#ffb400;text-shadow:0 0 3px black;font-size:18px;text-align:center;line-height:18px;transform:rotate('+b+'deg) translateY(-21px)';L.marker([lat,lng],{interactive:false,icon:L.divIcon({className:'bearing',html:el,iconSize:[20,18]})}).addTo(arrows);}}
- const asig=JSON.stringify(d.analysis??{});if(asig!==analysisRendered){analysisRendered=asig;analysisGroup.clearLayers();if(d.analysis?.buffer)L.geoJSON(d.analysis.buffer,{style:{color:'#f39124',weight:2,dashArray:'7 5',fillOpacity:.08},interactive:false}).addTo(analysisGroup);for(const f of d.analysis?.buildings??[]){const p=f.properties??{};const layer=L.geoJSON(f,{style:{color:p.color||'#777',weight:p.overlap?0:0.65,fillColor:p.color||'#777',fillOpacity:.32}}).addTo(analysisGroup);const box=document.createElement('div'),label=document.createElement('strong'),info=document.createElement('p'),road=document.createElement('button');label.textContent=p.name+' · '+p.category;info.textContent=p.distance_m+'m · '+p.basis;road.textContent='로드뷰 확인';road.onclick=()=>post({type:'roadview',latitude:p.latitude,longitude:p.longitude,name:p.name,facilityId:f.id});box.append(label,info,road);layer.bindPopup(box);if(p.line?.length===2){let connector;layer.on('popupopen',()=>{connector=L.polyline(p.line,{color:'#ffcc00',weight:3,dashArray:'6 4',interactive:false}).addTo(analysisGroup);});layer.on('popupclose',()=>{if(connector)analysisGroup.removeLayer(connector);});}}}
+ drawAnalysis(d.analysis??{});
  const sig=JSON.stringify([d.points,d.layers,d.selected]);if(sig!==rendered){rendered=sig;features.clearLayers();markerRecords=[];const used=new Set();for(const [i,p]of (d.points||[]).entries()){if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))continue;const category=pointCategory(p);used.add(category);const label=document.createElement('div');label.className='point-label'+(p.id===d.selected?' active':'')+(p.pending?' pending':'');label.style.setProperty('--point-color',categories[category]);label.textContent=pointNumber(p,i);label.title=p.name;label.setAttribute('aria-label',category+' '+p.name);const m=L.marker([p.latitude,p.longitude],{icon:L.divIcon({html:label,iconSize:[24,24],iconAnchor:[12,12]}),zIndexOffset:p.id===d.selected?100:p.ecology?10:20}).addTo(features);const details=document.createElement('div');const name=document.createElement('strong');name.textContent=p.name;const address=document.createElement('div');address.textContent=p.address||category;details.append(name,address);if(d.interaction!==undefined){const road=document.createElement('button');road.textContent='로드뷰 보기';road.onclick=()=>post({type:'roadview',latitude:p.latitude,longitude:p.longitude,name:p.name});details.append(road);}markerRecords.push({marker:m,at:L.latLng(p.latitude,p.longitude)});m.bindPopup(details);m.on('click',()=>post({type:'select',id:p.id}));}const legend=document.getElementById('legend');legend.replaceChildren();for(const [category,color]of Object.entries(categories)){if(!used.has(category))continue;const item=document.createElement('span'),dot=document.createElement('i');dot.style.background=color;item.append(dot,document.createTextNode(category));legend.append(item);}legend.style.display=used.size?'flex':'none';
  for(const l of d.layers||[])L.geoJSON(l.geojson,{style:{color:'#ff3b30',weight:3,fillOpacity:.06},pointToLayer:(_,at)=>L.circleMarker(at,{radius:3,color:'#ff3b30'})}).addTo(features);
  }
