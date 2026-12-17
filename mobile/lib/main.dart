@@ -22,6 +22,7 @@ import 'location_report.dart';
 import 'client_report.dart';
 import 'facility_view.dart';
 import 'package:flutter/services.dart' show MethodChannel;
+part 'address.dart';
 part 'upgrade.dart';
 part 'bearing.dart';
 part 'survey.dart';

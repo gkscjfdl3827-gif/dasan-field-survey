@@ -1,4 +1,5 @@
 import {distribute} from './mobile-sync.js';
+import {projectArea,rankArea,reverseAddress} from './area.js';
 import express from 'express';
 import {installFacilityRoutes} from './facility-routes.js';
 import {displayName} from '../admin/display-name.js';
@@ -61,6 +62,17 @@ async function rows(req,table,filters={}){
 async function insert(req,table,values){if(demo){const rr=values.map(r=>({id:randomUUID(),...r}));db[table].push(...rr);await save();return rr;}const {data,error}=await req.sb.from(table).insert(values).select();if(error)throw error;return data;}
 const route=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){fail(res,e);}};
 app.post('/api/mobile/publish',admin,route(async(req,res)=>res.json(await distribute(req.sb,root))));
+const resolveArea=projectArea(geocodingKey);
+app.post('/api/geocoding/reverse',admin,route(async(req,res)=>res.json({address:await reverseAddress(await geocodingKey(),req.body.latitude,req.body.longitude)})));
+async function previewDrawing(req,text,ext){
+ const project=(await rows(req,'projects',{id:req.params.id}))[0];
+ if(!project)throw Error('사업을 확인하세요.');
+ const area=ext==='dxf'&&!demo?await resolveArea(project.name,req.body?.region):{};
+ const candidates=rankArea(layerCandidates(text,ext),area);
+ const first=candidates[0];
+ const selected=area.shape?(first?.coverage>=.8&&(first.declared||!candidates[1]?.coverage)?first.crs:null):recommended(candidates)?.crs??null;
+ return {candidates,selected,region:area.code,options:area.options,label:area.label};
+}
 installFacilityRoutes(app,{admin,route,rows,insert,getKey:geocodingKey,dataDir});
 app.get('/api/geocoding/config',admin,route(async(req,res)=>{res.set('Cache-Control','no-store').json({configured:!!await geocodingKey(),provider:'VWorld'});}));
 app.post('/api/geocoding/config',admin,route(async(req,res)=>{const key=String(req.body.key??'').trim();if(key.length<16||key.length>300||/\s/.test(key)||key.startsWith('sb_'))throw Error('Supabase 키가 아닌 브이월드 지도 API 인증키를 입력하세요.');await fs.mkdir(dataDir,{recursive:true});await fs.writeFile(geocodingFile,JSON.stringify({key}),{mode:0o600});res.set('Cache-Control','no-store').json({configured:true,provider:'VWorld'});}));
@@ -82,20 +94,20 @@ app.post('/api/projects/:id/layers/:layer/recheck',admin,route(async(req,res)=>{
  const source=(await rows(req,'layers',{project_id})).find(l=>l.id===req.params.layer);
  if(!source||!source.name.toLowerCase().endsWith('.dxf'))throw Error('DXF 구역계를 확인하세요.');
  const raw=recoverDrawing(source);
- const candidates=layerCandidates(raw,'dxf',await rows(req,'points',{project_id}));
- if(!req.body.crs)return res.json({candidates,selected:recommended(candidates)?.crs??null});
+ const preview=await previewDrawing(req,raw,'dxf');const {candidates}=preview;
+ if(!req.body.crs)return res.json(preview);
  const chosen=candidates.find(c=>c.crs===req.body.crs);
  if(!chosen||chosen.crs===source.source_crs)throw Error('기존 좌표계와 다른 후보를 선택하세요.');
  res.json(await insert(req,'layers',[{project_id,name:displayName(source.name).replace(/\.dxf$/i,'_보정.dxf'),source_crs:chosen.crs,geojson:chosen.geojson}]));
 }));
-app.post('/api/projects/:id/layer-preview',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase();const points=await rows(req,'points',{project_id:req.params.id});const candidates=layerCandidates(req.file.buffer.toString('utf8'),ext,points);res.json({candidates,selected:recommended(candidates)?.crs??null});}));
-app.post('/api/projects/:id/layers',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase(),points=await rows(req,'points',{project_id:req.params.id}),result=selectLayer(req.file.buffer.toString('utf8'),ext,req.body.crs??'AUTO',points);res.json(await insert(req,'layers',[{project_id:req.params.id,name:displayName(req.file.originalname),source_crs:result.crs,geojson:result.geojson}]));}));
+app.post('/api/projects/:id/layer-preview',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase();res.json(await previewDrawing(req,req.file.buffer.toString('utf8'),ext));}));
+app.post('/api/projects/:id/layers',admin,upload.single('file'),route(async(req,res)=>{if(!req.file)throw Error('구역계 파일을 선택하세요.');const ext=path.extname(req.file.originalname).slice(1).toLowerCase(),text=req.file.buffer.toString('utf8');let crs=req.body.crs;if(!crs||crs==='AUTO'){crs=(await previewDrawing(req,text,ext)).selected;if(!crs)throw Error('좌표계 후보를 지도에서 확인하세요.');}const result=selectLayer(text,ext,crs);res.json(await insert(req,'layers',[{project_id:req.params.id,name:displayName(req.file.originalname),source_crs:result.crs,geojson:result.geojson}]));}));
 app.get('/api/projects/:id/trash',route(async(req,res)=>{if(demo)return res.json(['points','photos','layers'].flatMap(type=>db[type].filter(r=>r.project_id===req.params.id&&r.deleted_at).map(r=>({...r,resource_type:type,label:r.name??(r.category??'사진')+' · '+(r.captured_at??r.uploaded_at??'')}))));res.json(await rows(req,'trash_items',{project_id:req.params.id}));}));
 async function setDeleted(req,deleted){const type=req.params.type,id=req.params.rid;if(!['points','photos','layers'].includes(type))throw Error('자료 종류를 확인하세요.');if(!demo){const {data,error}=await req.sb.from(type).select('id,project_id').eq('id',id).eq('project_id',req.params.id).single();if(error||!data)throw Error('자료에 접근할 수 없습니다.');const result=await req.sb.rpc('set_resource_deleted',{p_type:type,p_id:id,p_deleted:deleted});if(result.error)throw result.error;return;}
 const row=db[type].find(r=>r.id===id&&r.project_id===req.params.id);if(!row)throw Error('자료가 없습니다.');if(req.user.role!=='admin'&&(type!=='photos'||row.created_by!==req.user.id))throw Error('삭제 권한이 없습니다.');if(!deleted&&type==='photos'&&db.points.some(p=>p.id===row.point_id&&p.deleted_at))throw Error('측정지점을 먼저 복원하세요.');if(deleted===!!row.deleted_at)return;const batch=deleted?randomUUID():row.deletion_batch;const affected=type==='points'?[row,...db.photos.filter(p=>p.project_id===row.project_id&&(deleted?p.point_id===id&&!p.deleted_at:p.deletion_batch===batch))]:[row];for(const r of affected){r.deleted_at=deleted?new Date().toISOString():null;r.deleted_by=deleted?req.user.id:null;r.deletion_batch=deleted?batch:null;}await save();}
 app.delete('/api/projects/:id/resources/:type/:rid',route(async(req,res)=>{await setDeleted(req,true);res.json({ok:true});}));
 app.post('/api/projects/:id/resources/:type/:rid/restore',route(async(req,res)=>{await setDeleted(req,false);res.json({ok:true});}));
-app.post('/api/projects/:id/points',route(async(req,res)=>{const b=req.body;if(!b.name||!Number.isFinite(b.latitude)||!Number.isFinite(b.longitude)||Math.abs(b.latitude)>90||Math.abs(b.longitude)>180)throw Error('지점명·좌표를 확인하세요.');res.json(await insert(req,'points',[{project_id:req.params.id,name:b.name,address:String(b.address??''),latitude:b.latitude,longitude:b.longitude,is_extra:true,created_by:req.user.id}]));}));
+app.post('/api/projects/:id/points',route(async(req,res)=>{const b=req.body;if(!b.name||!Number.isFinite(b.latitude)||!Number.isFinite(b.longitude)||Math.abs(b.latitude)>90||Math.abs(b.longitude)>180)throw Error('지점명·좌표를 확인하세요.');res.json(await insert(req,'points',[{project_id:req.params.id,name:b.name,...(b.category==='정온시설'?{category:'정온시설'}:{}),address:String(b.address??''),latitude:b.latitude,longitude:b.longitude,is_extra:true,created_by:req.user.id}]));}));
 async function photoBytes(req,photo){if(demo)return fs.readFile(path.join(dataDir,photo.id+'.jpg'));const {data,error}=await req.sb.storage.from('originals').download(photo.storage_path);if(error)throw error;return Buffer.from(await data.arrayBuffer());}
 app.get('/api/photos/:id/image',route(async(req,res)=>{const p=(await rows(req,'photos',{id:req.params.id}))[0];if(!p)return res.sendStatus(404);res.set('Cache-Control','private, max-age=60').type(p.content_type??'image/jpeg').send(await photoBytes(req,p));}));
 app.post('/api/projects/:id/photos',upload.single('file'),route(async(req,res)=>{

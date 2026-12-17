@@ -380,6 +380,12 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
   }
 
   int tab = 1;
+  bool showPins = true, showBuildings = true;
+  bool isFacility(Map p) =>
+      p['category'] == '정온시설' ||
+      p['name'].toString().startsWith('정온시설 ·') ||
+      (p['is_extra'] == true &&
+          RegExp(r'^R-\d+\b').hasMatch(p['name'].toString()));
   List<Map<String, dynamic>> candidates = [];
   String facilityInfo = '후보 조회 중';
   Future<void> fetchCandidates() async {
@@ -480,6 +486,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
         message('먼저 제외 상태를 해제하세요.');
         return;
       }
+      final addressRequest = lookupAddress(site);
       final category = await showDialog<String>(
         context: context,
         builder: (ctx) => SimpleDialog(
@@ -507,7 +514,10 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
       while (points.any((p) => p['name'].toString().contains('R-$seq ·'))) {
         seq++;
       }
-      final name = await ask(context, 'R-$seq 시설명 · 특이사항');
+      final address = await addressRequest;
+      if (!mounted) return;
+      final details = await facilityDetails(context, seq, address);
+      final name = details?.$1;
       if (!mounted ||
           name == null ||
           name.trim().isEmpty ||
@@ -516,6 +526,8 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
       }
       final point = {
         ...site.point('R-$seq · $category · $name'),
+        'category': '정온시설',
+        'address': details!.$2,
         'id': const Uuid().v4(),
         'project_id': pid,
         'created_by': user,
@@ -529,7 +541,8 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
       setState(() {
         if (!points.any((p) => p['id'] == point['id'])) points.add(point);
         selected = point;
-        tab = 1;
+        tab = 2;
+        showPins = true;
         ecology = false;
       });
       message('정온시설을 기기에 저장했습니다. 전송 상태를 확인하세요.');
@@ -1161,10 +1174,19 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final shots = periodPhotos();
+    final visible = points.where((p) => isFacility(p) == (tab == 2)).toList();
+    final ids = visible.map((p) => p['id']).toSet();
+    final shots = periodPhotos()
+        .where(
+          (p) =>
+              tab == 3 ? p['kind'] == 'ecology' : ids.contains(p['point_id']),
+        )
+        .toList();
     final done = shots.map((p) => p['point_id']).toSet();
-    final missing = points.where((p) => !done.contains(p['id'])).toList();
-    final filtered = periodPhotos(selectedOnly: true);
+    final missing = visible.where((p) => !done.contains(p['id'])).toList();
+    final filtered = periodPhotos(
+      selectedOnly: true,
+    ).where((p) => tab == 3 || ids.contains(p['point_id'])).toList();
     final ecologyPoints = periodPhotos()
         .where(
           (p) =>
@@ -1224,6 +1246,9 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
             setState(() {
               tab = v;
               ecology = v == 3;
+              if (selected != null && isFacility(selected!) != (v == 2)) {
+                selected = null;
+              }
               picking = false;
               if (v == 2) {
                 follow = false;
@@ -1267,17 +1292,23 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
             Expanded(
               flex: tab == 0 ? 10 : 3,
               child: KakaoSurveyMap(
-                candidates: tab == 2 ? candidates : const [],
-                arrows: [
-                  for (final p in shots)
-                    if (p['bearing_deg'] != null)
-                      {
-                        'lat': p['latitude'],
-                        'lng': p['longitude'],
-                        'b': p['bearing_deg'],
-                      },
-                ],
-                points: [...points, ...ecologyPoints],
+                candidates: tab == 2 && showBuildings ? candidates : const [],
+                arrows: !showPins
+                    ? const []
+                    : [
+                        for (final p in shots)
+                          if (p['bearing_deg'] != null)
+                            {
+                              'lat': p['latitude'],
+                              'lng': p['longitude'],
+                              'b': p['bearing_deg'],
+                            },
+                      ],
+                points: !showPins
+                    ? const []
+                    : tab == 3
+                    ? ecologyPoints
+                    : visible,
                 layers: layers,
                 enabled: enabled,
                 position: position,
@@ -1293,8 +1324,10 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                       ecology = true;
                     } else {
                       ecology = false;
-                      tab = 1;
-                      selected = points.firstWhere((p) => p['id'] == id);
+                      selected = visible
+                          .where((p) => p['id'] == id)
+                          .firstOrNull;
+                      tab = selected != null && isFacility(selected!) ? 2 : 1;
                     }
                   });
                 },
@@ -1325,11 +1358,30 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                           ),
                           label: const Text('내 위치'),
                         ),
-                        TextButton.icon(
-                          onPressed: busy ? null : addPoint,
-                          icon: const Icon(Icons.add_location),
-                          label: const Text('추가지점'),
+                        FilterChip(
+                          label: Text(
+                            tab == 2
+                                ? '등록시설 표시'
+                                : tab == 3
+                                ? '촬영지 표시'
+                                : '측정지점 표시',
+                          ),
+                          selected: showPins,
+                          onSelected: (v) => setState(() => showPins = v),
                         ),
+                        if (tab == 2)
+                          FilterChip(
+                            label: const Text('후보 건물'),
+                            selected: showBuildings,
+                            onSelected: (v) =>
+                                setState(() => showBuildings = v),
+                          ),
+                        if (tab != 2 && tab != 3)
+                          TextButton.icon(
+                            onPressed: busy ? null : addPoint,
+                            icon: const Icon(Icons.add_location),
+                            label: const Text('추가지점'),
+                          ),
                         FilledButton(
                           onPressed: busy
                               ? null
@@ -1354,16 +1406,22 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                     ),
                   ),
                   if (tab == 2) ...[
-                    Text(facilityInfo),
-                    ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: candidates.length,
-                      itemBuilder: (_, i) => facilityRow(candidates[i]),
+                    ExpansionTile(
+                      title: Text(facilityInfo),
+                      children: [
+                        SizedBox(
+                          height: 240,
+                          child: ListView.builder(
+                            itemCount: candidates.length,
+                            itemBuilder: (_, i) => facilityRow(candidates[i]),
+                          ),
+                        ),
+                      ],
                     ),
-                  ] else if (tab == 4) ...[
+                  ],
+                  if (tab == 4) ...[
                     Text(
-                      '$year년 $quarter분기 · 사진 등록 ${points.length - missing.length}/${points.length} · 미촬영 ${missing.length}',
+                      '$year년 $quarter분기 · 사진 등록 ${visible.length - missing.length}/${visible.length} · 미촬영 ${missing.length}',
                     ),
                     for (final p in missing)
                       ListTile(
@@ -1383,7 +1441,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                           isExpanded: true,
                           value: selected?['id'],
                           hint: const Text('지도에서 지점을 누르거나 여기서 선택'),
-                          items: points
+                          items: visible
                               .map(
                                 (p) => DropdownMenuItem<String>(
                                   value: p['id'],

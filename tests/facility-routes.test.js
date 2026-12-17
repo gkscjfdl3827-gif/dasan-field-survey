@@ -16,7 +16,7 @@ test('facility lifecycle: review, exclude, concurrent registration, export and d
   const body={analysis_id:data.id};await call('POST','/api/projects/:id/facilities/:fid/review',{...body,review:'제외'});
   await assert.rejects(()=>call('POST','/api/projects/:id/facilities/:fid/register',{...body,name:'Q-1'}),/확인/);
   await call('POST','/api/projects/:id/facilities/:fid/review',{...body,review:'미확인'});
-  const outcomes=await Promise.allSettled(['Q-1','Q-2'].map(name=>call('POST','/api/projects/:id/facilities/:fid/register',{...body,name,address:'가상 주소'})));assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);assert.equal(points.length,1);assert.equal(points[0].category,'기타');
+  const outcomes=await Promise.allSettled(['Q-1','Q-2'].map(name=>call('POST','/api/projects/:id/facilities/:fid/register',{...body,name,address:'가상 주소'})));assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);assert.equal(points.length,1);assert.equal(points[0].category,'정온시설');
   const exported=await call('GET','/api/projects/:id/facilities.xlsx');const sheet=XLSX.read(exported,{type:'buffer'});const rows=XLSX.utils.sheet_to_json(sheet.Sheets[sheet.SheetNames[0]]);assert.equal(rows[0]['검토상태'],'확인');assert.equal(rows[0]['경계이격거리(m)'],0);
   const again=await call('POST','/api/projects/:id/facilities/analyze',{layer_id:'boundary',radius:300});assert.equal(again.features[0].properties.point_id,'saved-point');
   active=false;assert.equal(await call('GET','/api/projects/:id/facilities'),null,'removed boundary removes its analysis');
