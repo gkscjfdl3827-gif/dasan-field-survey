@@ -18,15 +18,16 @@ export function buildModel(scene,{vertical=1,projectHeight=0,showAll=false,showP
  function triangle(a,b,c,color,shade=true){
   let light=1;if(shade){const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
    const len=Math.hypot(...n)||1;if(n[2]<0)for(let i=0;i<3;i++)n[i]*=-1;
-   light=.65+.35*Math.abs((n[0]*-.4+n[1]*.48+n[2]*.78)/len);
+   light=.48+.52*Math.max(0,(n[0]*-.55+n[1]*.58+n[2]*.60)/len);
   }
   const col=scale(color,light);for(const p of [a,b,c])add(tri,p,col);
  }
  const segment=(a,b,col)=>{add(lines,a,col);add(lines,b,col);};
- const terrainColor=[.69,.75,.67],sideColor=[.36,.43,.39];
+ const sideColor=[.36,.43,.39];
+ const relief=(a,b,c)=>{const range=(t.max-t.min)*vertical;if(range<1)return [.72,.77,.69];const k=clamp((a[2]+b[2]+c[2])/(3*range),0,1);return [.60+k*.24,.68+k*.20,.58+k*.22];};
  for(let j=0;j<t.rows-1;j++)for(let i=0;i<t.cols-1;i++){
   const a=grid(i/(t.cols-1),j/(t.rows-1)),b=grid((i+1)/(t.cols-1),j/(t.rows-1)),c=grid(i/(t.cols-1),(j+1)/(t.rows-1)),d=grid((i+1)/(t.cols-1),(j+1)/(t.rows-1));
-  triangle(a,c,b,terrainColor);triangle(b,c,d,terrainColor);
+  triangle(a,c,b,relief(a,c,b));triangle(b,c,d,relief(b,c,d));
  }
  const bottom=-Math.max(8,Math.max(t.width,t.height)*.022);
  function skirt(a,b){const aa=[a[0],a[1],bottom],bb=[b[0],b[1],bottom];triangle(a,aa,b,sideColor,false);triangle(b,aa,bb,sideColor,false);}

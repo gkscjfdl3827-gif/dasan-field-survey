@@ -15,7 +15,12 @@ const [west,north]=merc(126.999,37.022),[east,south]=merc(127.022,36.999),cols=3
 for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)heights.push(80+110*Math.exp(-((x/cols-.2)**2+(y/rows-.3)**2)*12)+60*Math.exp(-((x/cols-.82)**2+(y/rows-.8)**2)*15));
 const project={id:'synthetic-project',name:'Synthetic viewpoint project'},layer={id:'synthetic-layer',name:'boundary.dxf',source_crs:'EPSG:4326',geojson};
 const points=[{id:'m1',name:'A-1',address:'Synthetic site',category:'대기질',latitude:37.01,longitude:127.01},{id:'q1',name:'R-1',category:'정온시설',latitude:37.011,longitude:127.009}];
-const scene={radius:1000,layer_id:layer.id,terrain:{extent:{west,north,east,south},width:2040,height:2550,rows,cols,heights,min:Math.min(...heights),max:Math.max(...heights),spacing_m:77},buffer,boundary:geojson,areas:[{rings:[ring],roof:[[ring[0],ring[1],ring[2]],[ring[0],ring[2],ring[3]]]}],buildings:[],features:[],skipped:0,limited:0,complete:true};
+const modelBuildings=[],modelFeatures=[];
+for(let i=0;i<24;i++){const x=127.004+(i%8)*.0017,y=37.003+Math.floor(i/8)*.0021,w=.00037,h=.00045,r=[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
+ modelBuildings.push({id:'b'+i,height_m:i%4===0?18:9,height_source:i%4===0?'건물 높이 속성':'층수 × 3m (추정)',parts:[{rings:[r],roof:[[r[0],r[1],r[2]],[r[0],r[2],r[3]]]}]});
+ modelFeatures.push({id:'b'+i,properties:{candidate:i%3===0,name:'Synthetic building '+i,latitude:y+h/2,longitude:x+w/2,category:i%3===0?'주거시설':'확인 필요'}});
+}
+const scene={radius:1000,layer_id:layer.id,terrain:{extent:{west,north,east,south},width:2040,height:2550,rows,cols,heights,min:Math.min(...heights),max:Math.max(...heights),spacing_m:77},buffer,boundary:geojson,areas:[{rings:[ring],roof:[[ring[0],ring[1],ring[2]],[ring[0],ring[2],ring[3]]]}],buildings:modelBuildings,features:modelFeatures,skipped:0,limited:0,complete:true};
 const harness=`<script type="module">
 const $=s=>document.querySelector(s);
 const wait=async(fn,label)=>{for(let i=0;i<180;i++){if(fn())return;await new Promise(r=>setTimeout(r,100));}throw Error(label)};
@@ -29,7 +34,7 @@ try{
  assert($('#commonBoundary').value==='synthetic-layer','same project boundary');
  $('#viewpointTab').click();await wait(()=>!$('#terrainSave').disabled,'WebGL model created');
  assert(!$('#terrainPanel').hidden&&!$('#pointMap').hidden&&$('#mapWorkspace').classList.contains('viewpoint-layout'),'2D and 3D side by side');
- assert($('#terrainStatus').textContent.includes('사업지구 면 1개'),'real mesh route fixture used');
+ assert($('#terrainStatus').textContent.includes('사업지구 면 1개')&&$('#terrainStatus').textContent.includes('건물 24개'),'real mesh and building fixture used');
  $('#terrainHeight').value='35';$('#terrainHeight').dispatchEvent(new Event('change',{bubbles:true}));
  const canvas=$('#terrainCanvas'),rect=canvas.getBoundingClientRect();canvas.setPointerCapture=()=>{};
  const mouse={button:0,pointerId:1,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,bubbles:true};canvas.dispatchEvent(new PointerEvent('pointerdown',mouse));canvas.dispatchEvent(new PointerEvent('pointerup',mouse));

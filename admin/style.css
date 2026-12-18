@@ -95,3 +95,9 @@ main{margin-top:12px}
 #mapWorkspace.viewpoint-layout .terrain-controls{gap:6px 10px;padding:8px}
 #mapWorkspace.viewpoint-layout .terrain-top button{padding:8px 11px;font-size:13px}
 @media(max-width:970px){.common-boundary:not(:has(details[open])){grid-template-columns:1fr}.boundary-heading{gap:8px}}
+
+#mapWorkspace.viewpoint-layout .terrain-top{min-height:70px;align-items:center;margin-bottom:8px}
+#mapWorkspace.viewpoint-layout .terrain-controls{margin-top:10px}
+#mapWorkspace.viewpoint-layout .point-map-section .toolbar:first-child{margin-bottom:8px;min-height:26px}
+#mapWorkspace.viewpoint-layout .map-toolbar{min-height:34px}
+.terrain-viewport{background:#eaf0f1}

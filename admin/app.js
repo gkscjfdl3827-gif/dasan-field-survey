@@ -35,6 +35,7 @@ function tabAppearance(){
  $('.facility-section').hidden=!quiet;$('#viewpointTools').hidden=!viewpoint;$('#terrainPanel').hidden=!viewpoint;
  $('#mapWorkspace').classList.toggle('viewpoint-layout',viewpoint);
  $('#mapHeading').textContent=viewpoint?'2D 조망점 지도':quiet?'정온시설 지도':'측정지점 지도';
+ $('#mapCaption').textContent=viewpoint?'외곽 1km 버퍼 안에서 위치 선택 · 점선 마커는 등록 전 조망점 · 지도: 브이월드':'색상은 조사 분야, 원 안 숫자는 지점 번호입니다. 누르면 지점명·주소를 확인합니다. 점선: 등록 전 엑셀 지점 · 지도·주소검색: 브이월드';
  $('#markerLabel').textContent=viewpoint?'조망점 표시':quiet?'등록 정온시설 표시':'측정지점 표시';
  $('#surveyExtent').textContent=viewpoint?'1km 범위':quiet?'정온시설 범위':'측정지점 범위';
  $('#roadviewPick').hidden=viewpoint;$('#allExtent').hidden=viewpoint;$('#roadviewHelp').hidden=viewpoint;
