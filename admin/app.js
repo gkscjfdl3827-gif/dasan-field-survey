@@ -14,7 +14,7 @@ const roadview=setupRoadview({pointMap});
 const facilities=setupFacilities({api,pointMap,roadview,getCurrent:()=>current,load,notice,guarded});
 const commonBoundary=()=>$('#commonBoundary').value;
 const terrain=setupTerrain({api,getCurrent:()=>current,getBoundary:commonBoundary,pointMap,load,notice});
-const status=await api('/status');if(status.demo){notice('로컬 데모 · 가상 자료만 사용합니다. 클라우드 연결 및 직원별 권한 테스트가 아닙니다.');$('#demoLogin').hidden=false;}else notice('Supabase 연결 모드 · 서버와 브라우저는 공개 키 및 사용자 로그인으로 접근합니다.');
+const status=await api('/status');if(status.demo){notice('로컬 데모 · 가상 자료만 사용합니다. 클라우드 연결 및 직원별 권한 테스트가 아닙니다.');$('#demoLogin').hidden=false;}else notice('');
 $('#surveyExtent').onclick=()=>pointMap.setExtent(false);$('#allExtent').onclick=()=>pointMap.setExtent(true);
 $('#year').value=new Date().getFullYear();$('#quarter').value=Math.ceil((new Date().getMonth()+1)/3);
 async function start(){const me=await api('/me');if(me.role!=='admin')throw Error('PC 페이지는 관리자만 사용할 수 있습니다.');$('#login').hidden=true;$('#workspace').hidden=false;users=await api('/profiles');$('#staff').innerHTML=users.map(u=>`<option value="${esc(u.id)}">${esc(u.display_name||u.id)}</option>`).join('');const systems=await api('/coordinate-systems');const crsSelect=$('#crs');if(crsSelect.options.length===1)for(const code of systems){const option=document.createElement('option');option.value=code;option.textContent=code;crsSelect.append(option);}await loadProjects();}
@@ -58,7 +58,7 @@ function setCommonBoundary(data){
  else {const candidate=options.find(l=>l.geojson?.features?.some(f=>/Polygon|LineString/.test(f.geometry?.type)));if(candidate)select.value=candidate.id;}
  localStorage.setItem(storageKey,select.value);
 }
-$('#commonBoundary').onchange=guarded(async()=>{if(!current)return;localStorage.setItem('field-boundary:'+current.project.id,commonBoundary());terrain.deactivate();pointMap.setAnalysis({});await load();});
+$('#commonBoundary').onchange=guarded(async()=>{if(!current)return;const previous=localStorage.getItem('field-boundary:'+current.project.id);localStorage.setItem('field-boundary:'+current.project.id,commonBoundary());if(previous&&previous!==commonBoundary())pointMap.setLayerVisible(previous,false);terrain.deactivate();pointMap.setAnalysis({});await load();});
 $('#measurementTab').onclick=guarded(()=>changeTab('measurement'));
 $('#facilityTab').onclick=guarded(()=>changeTab('facility'));
 $('#viewpointTab').onclick=guarded(()=>changeTab('viewpoint'));
@@ -69,7 +69,7 @@ async function load(){const id=$('#projects').value;if(!id)return false;const ge
  current={...data,points:visible,photos:data.photos.filter(p=>p.kind==='ecology'?mode==='measurement':ids.has(p.point_id))};
  current.allPoints=data.points;current.allPhotos=data.photos;
  if(mode==='facility')await facilities.refresh(data,commonBoundary());if(!isCurrent())return false;const year=Number($('#year').value),quarter=Number($('#quarter').value),photos=current.photos.filter(p=>p.year===year&&p.quarter===quarter);$('#period').textContent=`${year}년 ${quarter}분기`;
- pointMap.arrows=photos.filter(p=>Number.isFinite(p.bearing_deg)).map(p=>({lat:p.latitude,lng:p.longitude,b:p.bearing_deg}));pointMap.setRegistered([...current.points,...photos.filter(p=>p.kind==='ecology'&&p.latitude!=null&&p.longitude!=null).map((p,i)=>({id:p.id,name:`E-${i+1}`,latitude:p.latitude,longitude:p.longitude,ecology:true}))]);pointMap.setLayers(current.layers);if(commonBoundary()){for(const l of current.layers)pointMap.setLayerVisible(l.id,l.id===commonBoundary());}if(mode==='viewpoint'){pointMap.setMode('viewpoint');void terrain.activate();}$('#mapExtentHint').textContent=photos.some(p=>p.kind==='ecology'&&p.latitude!=null)?'기본: 측정지점 중심 · 동식물상 촬영 위치도 보관됩니다.':'';
+ pointMap.arrows=photos.filter(p=>Number.isFinite(p.bearing_deg)).map(p=>({lat:p.latitude,lng:p.longitude,b:p.bearing_deg}));pointMap.setRegistered([...current.points,...photos.filter(p=>p.kind==='ecology'&&p.latitude!=null&&p.longitude!=null).map((p,i)=>({id:p.id,name:`E-${i+1}`,latitude:p.latitude,longitude:p.longitude,ecology:true}))]);pointMap.setLayers(current.layers);if(commonBoundary())pointMap.setLayerVisible(commonBoundary(),true);if(mode==='viewpoint'){pointMap.setMode('viewpoint');void terrain.activate();}$('#mapExtentHint').textContent=photos.some(p=>p.kind==='ecology'&&p.latitude!=null)?'기본: 측정지점 중심 · 동식물상 촬영 위치도 보관됩니다.':'';
  $('#points').innerHTML=current.points.map(p=>`<div class="row"><div><button type="button" class="point-focus" data-point-id="${esc(p.id)}">${esc(p.name)}</button> ${p.is_extra?'· 추가지점':''}<small>${esc(p.address)}<br>${p.latitude}, ${p.longitude}</small></div><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitude},${p.longitude}">길찾기</a></div>`).join('');
  const used=current.layers.find(l=>l.id===commonBoundary());
  const same=l=>used&&l.id!==used.id&&JSON.stringify(l.geojson)===JSON.stringify(used.geojson);

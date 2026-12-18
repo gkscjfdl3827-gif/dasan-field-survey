@@ -15,7 +15,7 @@ class TerrainRenderer{
   this.reset();
  }
  reset(){this.mode='orbit';this.ground=null;this.yaw=.65;this.pitch=.65;this.zoom=1;this.shift=[0,0];this.draw();}
- setGround(point){if(!this.scene)return;const p=groundPoint(this.scene.terrain,point.longitude,point.latitude,this.options.vertical);if(!p)return;this.mode='ground';this.ground=point;this.groundYaw=Math.atan2(-p.position[0],-p.position[1]);this.groundPitch=0;this.groundZoom=1;this.draw();}
+ setGround(point){if(!this.scene)return;const p=groundPoint(this.scene.terrain,point.longitude,point.latitude,this.options.vertical);if(!p)return;this.mode='ground';this.ground=point;this.groundYaw=Math.atan2(-p.position[0],-p.position[1]);const t=this.scene.terrain,dist=Math.hypot(p.position[0],p.position[1]),midHeight=(t.heights[Math.floor(t.rows/2)*t.cols+Math.floor(t.cols/2)]-t.min)*this.options.vertical+this.options.projectHeight/2;this.groundPitch=dist>1?clamp(Math.atan2(midHeight-p.position[2]-this.options.eyeHeight,dist),-.7,.7):0;this.groundZoom=1;this.draw();}
  setModel(model,scene,options){
   this.model=model;this.scene=scene;this.options=options;const gl=this.gl;[model.triangles,model.lines].forEach((arr,i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,this.buffers[i]);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);});
   this.draw();

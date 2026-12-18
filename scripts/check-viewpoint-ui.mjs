@@ -36,6 +36,7 @@ try{
  await wait(()=>!$('#viewpointSave').disabled&&$('#terrainDetail').textContent.includes('2D'),'3D ground click selects shared 2D marker');
  await wait(()=>$('#pointMap iframe')?.contentWindow?.lastSurvey?.points?.some(p=>p.id==='viewpoint-draft'),'3D point appears on 2D');
  await fetch('/test-capture',{method:'POST'});
+ $('#mapWorkspace').scrollIntoView({block:'start'});await new Promise(r=>setTimeout(r,300));await fetch('/test-capture?map=1',{method:'POST'});
  await wait(()=>document.querySelector('#pointMap iframe')?.contentWindow?.readyForTest,'2D frame initialized');
  document.querySelector('#pointMap iframe').contentWindow.postMessage({type:'test-pick'},location.origin);
  await wait(()=>!$('#viewpointSave').disabled&&$('#viewpointCoords').value==='37.005000, 127.005000'&&$('#terrainDetail').textContent.includes('· 눈높이'),'2D click selects 3D eye view');
@@ -49,14 +50,14 @@ try{
 const index=(await fs.readFile(path.join(root,'admin/index.html'),'utf8')).replace('<script type="module" src="app.js">','<script>sessionStorage.setItem("token","synthetic")</script><script type="module" src="app.js">').replace('</html>',harness+'</html>');
 const map=`<!doctype html><body>TEST 2D MAP<script>window.readyForTest=true;parent.postMessage({type:'ready'},location.origin);addEventListener('message',e=>{if(e.origin===location.origin&&e.data.type==='survey')window.lastSurvey=e.data.data;if(e.origin===location.origin&&e.data.type==='test-pick')parent.postMessage({type:'pick',latitude:37.005,longitude:127.005},location.origin);});</script></body>`;
 let profile;
-async function capture(){
+async function capture(mapOnly=false){
  if(!profile)return;
  const [port]=String(await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n');
  const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json(),page=pages.find(p=>p.type==='page'&&p.url.includes('/'));
  if(!page)return;
  const ws=new WebSocket(page.webSocketDebuggerUrl);
  try{
-  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('CDP timeout')),5000);ws.addEventListener('open',()=>ws.send(JSON.stringify({id:1,method:'Page.captureScreenshot',params:{format:'png',captureBeyondViewport:false}})));ws.addEventListener('message',async e=>{const v=JSON.parse(e.data);if(v.id!==1)return;clearTimeout(timer);if(v.error){reject(Error(v.error.message));return;}await fs.writeFile(path.join(root,'viewpoint-ui-preview.png'),Buffer.from(v.result.data,'base64'));resolve();});ws.addEventListener('error',()=>{clearTimeout(timer);reject(Error('CDP connection error'));});});
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('CDP timeout')),5000);ws.addEventListener('open',()=>ws.send(JSON.stringify({id:1,method:'Page.captureScreenshot',params:{format:'png',captureBeyondViewport:false}})));ws.addEventListener('message',async e=>{const v=JSON.parse(e.data);if(v.id!==1)return;clearTimeout(timer);if(v.error){reject(Error(v.error.message));return;}await fs.writeFile(path.join(root,mapOnly?'viewpoint-ui-map.png':'viewpoint-ui-preview.png'),Buffer.from(v.result.data,'base64'));resolve();});ws.addEventListener('error',()=>{clearTimeout(timer);reject(Error('CDP connection error'));});});
  }finally{ws.close();}
 }
 let resolveResult;const result=new Promise(r=>resolveResult=r);
@@ -64,7 +65,7 @@ const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),p=url.pathname;
  const json=v=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};
  try{
-  if(p==='/test-capture'){try{await capture();}catch(e){console.log('Preview screenshot unavailable:',e.message);}res.end('ok');return;}
+  if(p==='/test-capture'){try{await capture(url.searchParams.has('map'));}catch(e){console.log('Preview screenshot unavailable:',e.message);}res.end('ok');return;}
   if(p==='/test-result'){let s='';for await(const c of req)s+=c;res.end('ok');resolveResult(s);return;}
   if(p==='/'){res.setHeader('Content-Type','text/html');res.end(index);return;}
   if(p==='/map-frame'){res.setHeader('Content-Type','text/html');res.end(map);return;}
