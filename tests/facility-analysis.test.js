@@ -23,3 +23,15 @@ test('source paginates without dropping buildings and reports provider errors ra
  const result=await source([127,37,127.01,37.01]);assert.equal(result.features.length,2);assert.equal(result.complete,true);assert.equal(calls,2);
  const denied=createBuildingSource({getKey:async()=>'synthetic-key',fetchImpl:async()=>({ok:true,json:async()=>({response:{status:'ERROR'}})})});await assert.rejects(()=>denied([127,37,128,38]),/조회 실패/);
 });
+
+test('distance buffers have rounded corners, excluding points beyond the specified diagonal distance',()=>{
+ const boundary=turf.featureCollection([square(127,37,.01)]),corner=turf.point([127.01,37.01]);
+ for(const radius of [100,500,1000]){
+  const {buffer}=prepareBoundary(boundary,radius);
+  assert.ok(buffer.geometry.coordinates[0].length>100,'rounded contour has sufficient arc vertices');
+  const at=(ratio)=>turf.destination(corner,radius*ratio,45,{units:'meters'});
+  assert.equal(turf.booleanPointInPolygon(at(.98),buffer),true);
+  assert.equal(turf.booleanPointInPolygon(at(1.02),buffer),false);
+  assert.equal(turf.booleanPointInPolygon(at(Math.sqrt(2)*.9),buffer),false);
+ }
+});

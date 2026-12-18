@@ -20,7 +20,8 @@ export function prepareBoundary(collection,radius){
   else if(['LineString','MultiLineString'].includes(g.type))features.push(f);
  }
  if(!features.length)throw Error('사업지구의 선 또는 면 경계를 선택하세요. 지점만으로는 분석할 수 없습니다.');
- const boundary=turf.featureCollection(features),buffered=turf.buffer(boundary,radius,{units:'meters',steps:16});
+ // Use rounded joins and end caps: higher segment resolution keeps the 500m / 1km contours visually smooth.
+ const boundary=turf.featureCollection(features),buffered=turf.buffer(boundary,radius,{units:'meters',steps:32});
  if(!buffered?.features?.length)throw Error('사업지구 버퍼를 생성하지 못했습니다.');
  const buffer=buffered.features.length===1?buffered.features[0]:turf.union(buffered);
  const bounds=turf.bbox(buffer),span=turf.distance([bounds[0],bounds[1]],[bounds[2],bounds[3]],{units:'kilometers'});
