@@ -15,7 +15,7 @@ export async function reportPdf(d){
  const font=process.env.KOREAN_FONT??path.join(here,'../mobile/assets/NanumGothic-Regular.ttf');doc.font(font);
  const photos=[...d.photos].sort((a,b)=>String(a.uploaded_at??a.captured_at??'').localeCompare(String(b.uploaded_at??b.captured_at??''))||a.id.localeCompare(b.id));
  const category=p=>p.kind==='ecology'?'동·식물상':p.category??p.point?.category??categoryFor(p.point?.name);
- const all=new Set([...d.points.map(p=>p.category??categoryFor(p.name)),...photos.map(category)]),cats=['동·식물상','대기질','지표수질','지하수질','소음·진동','토양','기타'].filter(c=>all.has(c));
+ const all=new Set([...d.points.map(p=>p.category??categoryFor(p.name)),...photos.map(category)]),cats=['동·식물상','대기질','지표수질','지하수질','소음·진동','토양','조망점','기타'].filter(c=>all.has(c));
  doc.rect(40,40,515,65).fillAndStroke('#e7e4ff','#111');doc.fillColor('#111').fontSize(18).text(d.report_title??d.project.name,52,52,{width:490,align:'center'});doc.y=120;
  doc.fontSize(13).text(`(${d.year}년 ${d.quarter}분기)`,{align:'center'});doc.moveDown();doc.fontSize(10).text('▶ 점검항목 : '+cats.join(', '));doc.moveDown(.5);doc.text('▶ 점검일시 : '+(d.inspection_period??`${d.year}년 ${d.quarter}분기(00.00~00.00)`));doc.moveDown(.5);doc.text('▶ 점검결과 : '+(d.special_note??''));
  for(const c of cats){if(doc.y>650)doc.addPage();doc.moveDown();doc.fontSize(11).text('- '+c);let list=photos.filter(p=>category(p)===c);

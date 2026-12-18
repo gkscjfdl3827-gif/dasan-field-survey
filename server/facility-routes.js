@@ -1,4 +1,3 @@
-import {getTerrain,buildingHeight} from './terrain.js';
 import {alignFacilities} from './align.js';
 import {publishCandidates,mergeReviews} from './mobile-sync.js';
 import {distanceFromBoundary} from './facility-analysis.js';
@@ -8,7 +7,7 @@ import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import XLSX from 'xlsx';
 import {prepareBoundary,analyzeBuildings,createBuildingSource} from './facility-analysis.js';
-export function installFacilityRoutes(app,{admin,route,rows,insert,getKey,dataDir,getBuildings,readTerrain=getTerrain}){
+export function installFacilityRoutes(app,{admin,route,rows,insert,getKey,dataDir,getBuildings}){
  const source=getBuildings??createBuildingSource({getKey}),locks=new Map();
  const mutate=fn=>route(async(req,res)=>{const id=req.params.id,previous=locks.get(id)??Promise.resolve();let release;const pending=new Promise(r=>release=r);locks.set(id,pending);await previous;try{await fn(req,res);}finally{release();if(locks.get(id)===pending)locks.delete(id);}});
  const file=id=>path.join(dataDir,'facilities-'+id+'.json');
@@ -33,33 +32,6 @@ export function installFacilityRoutes(app,{admin,route,rows,insert,getKey,dataDi
  return data;}
  app.post('/api/projects/:id/facilities/share',admin,mutate(async(req,res)=>{const data=await load(req);if(!data||data.id!==req.body.analysis_id)throw Error('후보를 다시 조회하세요.');if(!data.display_offsets?.Satellite||!data.display_offsets?.Base){await alignFacilities(data,getKey);await save(data);}res.json({count:await publishCandidates(req.sb,data),offsets:data.display_offsets});}));
  app.get('/api/projects/:id/facilities',admin,route(async(req,res)=>res.set('Cache-Control','no-store').json(await load(req))));
- app.get('/api/projects/:id/facilities/terrain',admin,route(async(req,res)=>{
-  const data=await load(req);if(!data||data.id!==req.query?.analysis_id)throw Error('정온시설 분석 결과가 변경되었습니다. 다시 불러오세요.');
-  const layer=(await rows(req,'layers',{project_id:req.params.id})).find(l=>l.id===data.layer_id);if(!layer)throw Error('사업지구 경계를 확인하세요.');
-  const prepared=prepareBoundary(layer.geojson,data.radius),features=data.features;
-  if(features.length>6000)throw Error('3D 표시 대상 건물이 6,000개를 넘습니다. 사업지구를 나누거나 분석거리를 줄이세요.');
-  const partsOf=f=>{const parts=[];turf.flattenEach(f,part=>{
-    if(part.geometry?.type!=='Polygon')return;
-    const rings=part.geometry.coordinates;if(!rings.length||rings.some(r=>r.length<4||r.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1]))))throw Error('잘못된 건물 도형');
-    const roof=turf.tesselate(part).features.map(t=>t.geometry.coordinates[0].slice(0,3));
-    if(!roof.length)throw Error('지붕 도형 오류');parts.push({rings,roof});
-   });
-   return parts;};
-  const buildings=[];let skipped=0,triangleCount=0;
-  for(const f of features){try{
-   const parts=partsOf(f);if(!parts.length)throw Error('건물 도형 없음');
-   triangleCount+=parts.reduce((sum,p)=>sum+p.roof.length+p.rings.reduce((total,r)=>total+2*(r.length-1),0),0);
-   buildings.push({id:f.id,...buildingHeight(f.properties),parts});
-  }catch{skipped++;}}
-  if(triangleCount>250000)throw Error('건물 형상이 너무 복잡합니다. 3D 분석 범위를 줄이세요.');
-  const areas=[],lines=[];let areaSkipped=0;
-  turf.flattenEach(prepared.boundary,f=>{if(f.geometry?.type==='LineString')lines.push(f);else if(f.geometry?.type==='Polygon')try{areas.push(...partsOf(f));}catch{areaSkipped++;}});
-  // Only topologically closed linework can become a polygon. Never close an open alignment artificially.
-  if(lines.length)try{const polygons=turf.polygonize(turf.featureCollection(lines));for(const f of polygons.features)areas.push(...partsOf(f));}catch{areaSkipped++;}
-  if(areas.reduce((sum,p)=>sum+p.roof.length+p.rings.reduce((n,r)=>n+r.length*2,0),triangleCount)>250000)throw Error('3D 도형이 너무 복잡합니다. 구역을 나누세요.');
-  const terrain=await readTerrain(prepared.bounds);
-  res.set('Cache-Control','no-store').json({analysis_id:data.id,terrain,buildings,skipped,areas,areaSkipped,openBoundary:prepared.open,boundary:prepared.boundary,buffer:prepared.buffer,complete:data.complete});
- }));
  app.post('/api/projects/:id/facilities/analyze',admin,mutate(async(req,res)=>{
   await context(req);const layer=(await rows(req,'layers',{project_id:req.params.id})).find(l=>l.id===req.body.layer_id);if(!layer)throw Error('분석할 사업지구 경계를 선택하세요.');
   const radius=Number(req.body.radius),prepared=prepareBoundary(layer.geojson,radius),raw=await source(prepared.bounds),features=analyzeBuildings(prepared,raw.features,radius),previous=await load(req),prior=new Map((previous?.features??[]).map(f=>[f.id,f.properties]));for(const f of features){const p=prior.get(f.id);if(p){f.properties.review=p.review;if(p.point_id)f.properties.point_id=p.point_id;}}

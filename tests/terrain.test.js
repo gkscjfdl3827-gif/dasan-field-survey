@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {decodeTerrarium,planTerrain,getTerrain,buildingHeight,mercator} from '../server/terrain.js';
-import {gridPosition,sampleTerrain,buildModel,cameraBasis} from '../admin/terrain-model.js';
+import {gridPosition,sampleTerrain,buildModel,cameraBasis,groundPoint,pickGround,insideBuffer} from '../admin/terrain-model.js';
 const bbox=[127,37,127.005,37.004];
 test('Terrarium samples real-valued tile encoding with fractional and negative elevations',async()=>{
  assert.equal(decodeTerrarium(127,255,128),-.5);
@@ -32,4 +32,14 @@ test('model preserves terrain grid, builds candidate geometry and raises project
  assert.equal(model.triangles.every(Number.isFinite),true);assert.deepEqual(terrain.heights,[100,120,110,130]);
  const excluded=buildModel(scene,{features:[{...features[0],properties:{...features[0].properties,review:'제외'}}]});assert.equal(excluded.stats.shown,0);
  const camera=cameraBasis(.65,.65);assert.ok(Math.abs(camera.right.reduce((s,v,i)=>s+v*camera.up[i],0))<1e-9);
+});
+
+test('3D ground selection and 2D coordinates round-trip, with polygon buffer validation',()=>{
+ const [west,north]=mercator(127,37.02),[east,south]=mercator(127.02,37);
+ const terrain={extent:{west,north,east,south},width:1800,height:2200,cols:2,rows:2,heights:[100,100,100,100],min:100,max:100,spacing_m:1000};
+ const p=pickGround(terrain,[0,0,200],[0,0,-1],1);assert.ok(p);assert.ok(Math.abs(p.longitude-127.01)<.0001);
+ const g=groundPoint(terrain,p.longitude,p.latitude,1);assert.ok(Math.abs(g.position[0])<1e-5&&Math.abs(g.position[1])<1e-5);assert.equal(g.elevation,100);
+ assert.equal(pickGround(terrain,[5000,5000,100],[0,0,-1]),null);
+ const polygon={type:'Polygon',coordinates:[[[127,37],[127.02,37],[127.02,37.02],[127,37.02],[127,37]]]};
+ assert.equal(insideBuffer(polygon,p.longitude,p.latitude),true);assert.equal(insideBuffer(polygon,127.1,37),false);
 });

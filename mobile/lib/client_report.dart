@@ -6,7 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'field_report.dart' show ReportPhoto, reportImage;
 
-const categoryOrder = ['동·식물상', '대기질', '지표수질', '지하수질', '소음·진동', '토양', '기타'];
+const categoryOrder = ['동·식물상', '대기질', '지표수질', '지하수질', '소음·진동', '토양', '조망점', '기타'];
 String pointCategory(Map<String, dynamic>? point) {
   if (point?['category'] case final String s when s.isNotEmpty) return s;
   final n = (point?['name'] ?? '').toString().toUpperCase();

@@ -8,7 +8,7 @@ from PIL import Image,ImageOps
 ROOT=Path(__file__).resolve().parents[1]
 HP='http://www.hancom.co.kr/hwpml/2011/paragraph'
 OPF='http://www.idpf.org/2007/opf'
-ORDER=['동·식물상','대기질','지표수질','지하수질','소음·진동','토양','기타']
+ORDER=['동·식물상','대기질','지표수질','지하수질','소음·진동','토양','조망점','기타']
 def nodes(e,name):return e.xpath('.//*[local-name()="'+name+'"]')
 def category(point):
  if point.get('category'):return point['category']

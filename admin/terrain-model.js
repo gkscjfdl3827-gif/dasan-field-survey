@@ -9,7 +9,7 @@ export function sampleTerrain(t,u,v){
  const h=(i,j)=>t.heights[j*t.cols+i];
  return (h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b;
 }
-export function buildModel(scene,{vertical=1,projectHeight=0,showAll=false,showProject=true,showBuffer=false,showBuildings=true,registered=[],showRegistered=true,features=[]}={}){
+export function buildModel(scene,{vertical=1,projectHeight=0,showAll=false,showProject=true,showBuffer=false,showBuildings=true,registered=[],showRegistered=true,features=[],draft=null}={}){
  const t=scene.terrain,tri=[],lines=[],labels=[],stats={shown:0,estimated:0,outside:0},alt=(h)=>(h-t.min)*vertical;
  const grid=(u,v,h=sampleTerrain(t,u,v))=>[(u-.5)*t.width,(.5-v)*t.height,alt(h)];
  const position=(c,extra=0)=>{const [u,v]=gridPosition(t,c[0],c[1]),p=grid(u,v);p[2]+=extra;return p;};
@@ -81,12 +81,46 @@ export function buildModel(scene,{vertical=1,projectHeight=0,showAll=false,showP
   outline(scene.boundary,border);
  }
  if(showBuffer)outline(scene.buffer,[.95,.85,.30]);
- if(showRegistered)for(const p of registered){
+ if(showRegistered)for(const p of [...registered,...(draft?[{...draft,draft:true}]:[])]){
   const [u,v]=gridPosition(t,Number(p.longitude),Number(p.latitude));if(!Number.isFinite(u)||!Number.isFinite(v)||u<0||u>1||v<0||v>1)continue;
-  const base=grid(u,v),tip=[base[0],base[1],base[2]+Math.max(8,Math.max(t.width,t.height)*.022)];segment(base,tip,[.13,.27,.53]);labels.push({position:tip,name:p.name,category:'등록 정온시설',registered:true});
+  const base=grid(u,v),tip=[base[0],base[1],base[2]+Math.max(8,Math.max(t.width,t.height)*.022)];segment(base,tip,p.draft?[.9,.24,.12]:[.13,.27,.53]);labels.push({position:tip,name:p.name,category:p.draft?'선정 중인 조망점':'등록 조망점',registered:true,draft:!!p.draft});
  }
  return {triangles:new Float32Array(tri),lines:new Float32Array(lines),labels,stats,bottom};
 }
 export function cameraBasis(yaw,pitch){
  return {right:[Math.cos(yaw),Math.sin(yaw),0],up:[-Math.sin(yaw)*Math.sin(pitch),Math.cos(yaw)*Math.sin(pitch),Math.cos(pitch)],eye:[Math.sin(yaw)*Math.cos(pitch),-Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch)]};
+}
+
+export function geoPosition(t,x,y){
+ const u=x/t.width+.5,v=.5-y/t.height,e=t.extent;
+ const mx=e.west+(e.east-e.west)*u,my=e.north+(e.south-e.north)*v;
+ return {longitude:mx*360-180,latitude:Math.atan(Math.sinh(Math.PI*(1-2*my)))*180/Math.PI};
+}
+export function groundPoint(t,longitude,latitude,vertical=1){
+ const [u,v]=gridPosition(t,longitude,latitude);
+ if(!Number.isFinite(u)||!Number.isFinite(v)||u<0||u>1||v<0||v>1)return null;
+ const elevation=sampleTerrain(t,u,v);
+ return {position:[(u-.5)*t.width,(.5-v)*t.height,(elevation-t.min)*vertical],elevation};
+}
+function inRing(p,ring){
+ let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+  const a=ring[j],b=ring[i],cross=(p[0]-a[0])*(b[1]-a[1])-(p[1]-a[1])*(b[0]-a[0]);
+  if(Math.abs(cross)<1e-13&&p[0]>=Math.min(a[0],b[0])-1e-10&&p[0]<=Math.max(a[0],b[0])+1e-10&&p[1]>=Math.min(a[1],b[1])-1e-10&&p[1]<=Math.max(a[1],b[1])+1e-10)return true;
+  if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+ }return inside;
+}
+export function insideBuffer(geo,longitude,latitude){
+ const g=geo?.type==='Feature'?geo.geometry:geo;if(!g||!Number.isFinite(longitude)||!Number.isFinite(latitude))return false;
+ const polygons=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[],p=[longitude,latitude];
+ return polygons.some(r=>r.length&&inRing(p,r[0])&&!r.slice(1).some(h=>inRing(p,h)));
+}
+// Ray intersection with the terrain heightfield. It intentionally picks the ground, not a building roof.
+export function pickGround(t,origin,direction,vertical=1){
+ let low=0,high=Infinity;const limits=[[-t.width/2,t.width/2],[-t.height/2,t.height/2],[0,Math.max(.1,(t.max-t.min)*vertical)]];
+ for(let i=0;i<3;i++){const [min,max]=limits[i],d=direction[i],o=origin[i];if(Math.abs(d)<1e-9){if(o<min||o>max)return null;continue;}const a=(min-o)/d,b=(max-o)/d;low=Math.max(low,Math.min(a,b));high=Math.min(high,Math.max(a,b));if(low>high)return null;}
+ const point=s=>origin.map((v,i)=>v+direction[i]*s),difference=s=>{const [x,y,z]=point(s),u=x/t.width+.5,v=.5-y/t.height;return z-(sampleTerrain(t,u,v)-t.min)*vertical;};
+ const steps=Math.min(1600,Math.max(1,Math.ceil((high-low)/(Math.min(t.width/(t.cols-1),t.height/(t.rows-1))*.35))));
+ let prev=low,dp=difference(low);if(Math.abs(dp)<1e-6){const [x,y]=point(low);return geoPosition(t,x,y);}
+ for(let i=1;i<=steps;i++){const cur=low+(high-low)*i/steps,dc=difference(cur);if(dp>=0&&dc<=0||dp<=0&&dc>=0){let a=prev,b=cur;for(let j=0;j<18;j++){const m=(a+b)/2;if((difference(m)>=0)===(dp>=0))a=m;else b=m;}const [x,y]=point((a+b)/2);return geoPosition(t,x,y);}prev=cur;dp=dc;}
+ return null;
 }

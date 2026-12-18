@@ -21,6 +21,7 @@ jobs:
       - run: pnpm test
         env:
           PYTHON_BIN: python
+      - run: node scripts/check-viewpoint-ui.mjs
   android:
     runs-on: ubuntu-latest
     steps:

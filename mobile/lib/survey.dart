@@ -1447,7 +1447,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                                 (p) => DropdownMenuItem<String>(
                                   value: p['id'],
                                   child: Text(
-                                    '${p['name']} · ${p['address']}',
+                                    '${p['category'] == '조망점' ? '조망점 · ' : ''}${p['name']} · ${p['address']}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1473,7 +1473,9 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                           children: [
                             Expanded(
                               child: Text(
-                                selected!['address'] ?? '',
+                                selected!['category'] == '조망점' && (selected!['address'] ?? '').toString().isEmpty
+                                    ? '조망점 · ${selected!['latitude']}, ${selected!['longitude']}'
+                                    : selected!['address'] ?? '',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
