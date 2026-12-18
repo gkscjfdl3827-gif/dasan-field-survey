@@ -140,6 +140,13 @@ app.route('/api/projects/:id/export/:format').all(admin,route(async(req,res)=>{
  else return res.sendStatus(404);
  res.set('Content-Disposition',`attachment; filename="field-${year}-Q${quarter}.${req.params.format}"`).type(type).send(bytes);
 }));
+// Local APKs may include project-specific configuration. Only distribute through the admin endpoint.
+app.use((req,res,next)=>{
+ let pathname;
+ try{pathname=decodeURIComponent(req.path).replaceAll('\\','/');}catch{return res.sendStatus(400);}
+ if(/\.apk(?:[. ]*)$/i.test(pathname)||/^\/downloads(?:\/|$)/i.test(pathname))return res.sendStatus(404);
+ next();
+});
 app.use(express.static(path.join(root,'admin')));
 app.use((err,req,res,next)=>res.status(400).json({error:err.message}));
 const port=Number(process.env.PORT??8788);app.listen(port,'127.0.0.1',()=>console.log(`현장조사 ${demo?'로컬 데모':'Supabase 연결'}: http://127.0.0.1:${port}`));

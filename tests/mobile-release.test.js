@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {distribute} from '../server/mobile-sync.js';
+test('missing or corrupt private APK never replaces latest; valid archive uploads manifest last',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'survey-update-'));
+ const prev=process.env.SURVEY_APK_DIR;
+ t.after(async()=>{if(prev===undefined)delete process.env.SURVEY_APK_DIR;else process.env.SURVEY_APK_DIR=prev;await fs.rm(root,{recursive:true,force:true});});
+ process.env.SURVEY_APK_DIR=root;
+ await fs.mkdir(path.join(root,'mobile'));
+ await fs.writeFile(path.join(root,'mobile/pubspec.yaml'),'version: 0.4.4+13');
+ const names=[],sb={storage:{from:()=>({upload:async n=>{names.push(n);return {error:null};}})}};
+ const file=path.join(root,'field-survey-0.4.4.apk');
+ await assert.rejects(distribute(sb,root),/빌드/);
+ await fs.writeFile(file,'broken');
+ await assert.rejects(distribute(sb,root),/형식/);
+ assert.equal(names.length,0);
+ await fs.writeFile(file,Buffer.from([80,75,3,4,0]));
+ const manifest=await distribute(sb,root);
+ assert.equal(manifest.code,13);
+ assert.deepEqual(names,[manifest.hash+'/0.bin','latest.json']);
+});

@@ -24,7 +24,12 @@ export async function mergeReviews(req,data,rows){
 export async function distribute(sb,root){
  const yaml=await fs.readFile(path.join(root,'mobile/pubspec.yaml'),'utf8');
  const [,version,n]=yaml.match(/^version: ([\d.]+)\+(\d+)/m);
- const apk=await fs.readFile(path.join(root,'admin/downloads','field-survey-'+version+'.apk'));
+ const dir=process.env.SURVEY_APK_DIR||path.join(root,'admin/downloads');
+ const apk=await fs.readFile(path.join(dir,'field-survey-'+version+'.apk')).catch(e=>{
+  if(e.code==='ENOENT')throw Error('앱 '+version+' 설치 파일이 없습니다. 기존 서명으로 APK를 먼저 빌드하세요.');
+  throw e;
+ });
+ if(apk.length<4||apk.readUInt32LE(0)!==0x04034b50)throw Error('APK 파일 형식을 확인하세요.');
  const hash=createHash('sha256').update(apk).digest('hex'),bucket=sb.storage.from('survey-updates');
  const put=async(name,bytes,type)=>{const {error}=await bucket.upload(name,bytes,{contentType:type,upsert:true,cacheControl:'0'});if(error)throw error;};
  let parts=0;
