@@ -1181,6 +1181,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final visible = points.where((p) => visibleSurveyPoint(p, tab, viewpointsOnly)).toList();
+    final selectedPointId = selected?['id'];
     final ids = visible.map((p) => p['id']).toSet();
     final shots = periodPhotos()
         .where(
@@ -1458,7 +1459,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: DropdownButton<String>(
                           isExpanded: true,
-                          value: ids.contains(selected?['id']) ? selected?['id'] : null,
+                          value: ids.contains(selectedPointId) ? selectedPointId : null,
                           hint: const Text('지도에서 지점을 누르거나 여기서 선택'),
                           items: visible
                               .map(
