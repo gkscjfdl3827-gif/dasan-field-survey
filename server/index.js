@@ -1,6 +1,7 @@
 import {distribute} from './mobile-sync.js';
 import {projectArea,rankArea,reverseAddress} from './area.js';
 import express from 'express';
+import {installViewpointRoutes} from './viewpoint-routes.js';
 import {installFacilityRoutes} from './facility-routes.js';
 import {displayName} from '../admin/display-name.js';
 import {installPasswordReset} from './password-reset.js';
@@ -74,6 +75,7 @@ async function previewDrawing(req,text,ext){
  return {candidates,selected,region:area.code,options:area.options,label:area.label};
 }
 installFacilityRoutes(app,{admin,route,rows,insert,getKey:geocodingKey,dataDir});
+installViewpointRoutes(app,{admin,route,rows,insert,getKey:geocodingKey});
 app.get('/api/geocoding/config',admin,route(async(req,res)=>{res.set('Cache-Control','no-store').json({configured:!!await geocodingKey(),provider:'VWorld'});}));
 app.post('/api/geocoding/config',admin,route(async(req,res)=>{const key=String(req.body.key??'').trim();if(key.length<16||key.length>300||/\s/.test(key)||key.startsWith('sb_'))throw Error('Supabase 키가 아닌 브이월드 지도 API 인증키를 입력하세요.');await fs.mkdir(dataDir,{recursive:true});await fs.writeFile(geocodingFile,JSON.stringify({key}),{mode:0o600});res.set('Cache-Control','no-store').json({configured:true,provider:'VWorld'});}));
 app.post('/api/geocoding/search',admin,route(async(req,res)=>res.json({candidates:await geocode(req.body.address),provider:'VWorld'})));

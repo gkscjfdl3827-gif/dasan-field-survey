@@ -13,3 +13,91 @@
 #mapRoadviewLayout{display:grid;grid-template-columns:1fr;gap:14px}#mapRoadviewLayout.with-roadview{grid-template-columns:1fr 1fr}#roadviewPanel{min-width:0;padding:12px;border:1px solid #ccd8db;border-radius:8px}#roadviewPanel .toolbar{margin:0}#roadviewPanel p{font-size:12px}#roadviewFrame{width:100%;height:330px;border:0}#roadviewPanel button{padding:6px 10px}@media(max-width:1000px){#mapRoadviewLayout.with-roadview{grid-template-columns:1fr}}
 
 .facility-section{background:white;padding:24px;border-radius:14px;margin-bottom:24px}.facility-card{padding:12px 0;border-bottom:1px solid #ddd}.facility-card p{font-size:13px}.facility-card button{padding:7px 10px}.facility-section label{display:flex;align-items:center;gap:6px}#facilityRadius{width:100px}
+
+/* Independent 3D inspection panel; existing 2D map remains unchanged. */
+#terrainPanel{scroll-margin-top:18px}
+.terrain-top{justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.terrain-top h2{margin:0 0 4px}.terrain-top p{margin:0}
+.terrain-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:13px;background:#eef3f3;border:1px solid #d8e2e2;border-radius:10px}
+.terrain-controls label{display:inline-flex;gap:7px;align-items:center;font-size:13px;white-space:nowrap}
+.terrain-controls input[type=number]{width:80px;padding:7px}.terrain-controls input[type=range]{width:105px;padding:0;accent-color:#16736b}
+.terrain-controls input[type=checkbox]{accent-color:#16736b}.terrain-controls button{padding:8px 12px;font-size:13px}
+.terrain-viewport{position:relative;border:1px solid #d3dfe0;border-radius:10px;overflow:hidden;background:#edf2f2}
+#terrainCanvas{display:block;width:100%;height:clamp(360px,56vw,650px);touch-action:none;cursor:grab;outline-offset:-3px}
+#terrainCanvas:active{cursor:grabbing}#terrainOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.terrain-status{color:#375c61;font-size:13px;min-height:1.3em}.terrain-detail{min-height:1.3em;font-size:14px;color:#254c55;font-weight:600}
+.terrain-legend{position:absolute;bottom:12px;left:12px;display:flex;flex-wrap:wrap;gap:9px 14px;border:1px solid #dce2e2;border-radius:7px;background:#fffffff0;padding:9px 12px;font-size:12px;pointer-events:none}
+.terrain-legend span{display:flex;align-items:center;gap:5px}.terrain-legend i{width:12px;height:12px;border-radius:2px;border:1px solid #0002}
+
+/* Project workspace */
+:root{background:#eef2f5;color:#203441;font-size:14px;font-family:'Malgun Gothic',system-ui,sans-serif}
+header{background:#173741;padding:18px max(24px,calc((100vw - 1480px)/2));gap:18px;box-shadow:0 2px 12px #183c4415}
+header strong{font-size:20px;letter-spacing:-.5px}header span{font-size:13px}main{max-width:1480px;margin:24px auto;padding:0 24px}
+.workspace-heading,.boundary-heading,.viewpoint-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
+.workspace-heading h1{font-size:27px;margin:0 0 6px;letter-spacing:-.8px}.workspace-heading p,.viewpoint-heading p{margin:0 0 12px}
+.project-toolbar{padding:12px 16px;border:1px solid #d9e1e7;border-radius:12px;background:#fff;margin:14px 0}
+#projects{flex:1;min-width:200px}.common-boundary{padding:14px 18px!important;margin:0 0 16px!important;border:1px solid #dfe6ea;box-shadow:0 5px 20px #14374105}
+.boundary-heading h2{margin:0 0 4px;font-size:17px}.boundary-select{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600}.boundary-select select{min-width:260px;max-width:400px;padding:8px}
+#boundaryManage{margin-top:12px;border-top:1px solid #e5ebee;padding-top:10px}summary{cursor:pointer;color:#39535b;font-weight:600}#boundaryManage form{margin:10px 0}#boundaryManage .row{flex-wrap:wrap}
+.workspace-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px;border-bottom:1px solid #cfdce1;padding-bottom:12px}
+.workspace-tabs button{background:#ffffff;color:#37515a;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:16px 20px;border:1px solid #d7e1e6;border-radius:11px;text-align:left;transition:background .15s,border .15s}
+.workspace-tabs button strong{font-size:16px;letter-spacing:-.3px}.workspace-tabs button span{font-size:12px;color:#6f828a}
+.workspace-tabs button[aria-selected=true]{background:#e4f2ef;border-color:#398779;box-shadow:inset 0 -3px 0 #16736b;color:#154f48}.workspace-tabs button[aria-selected=true] span{color:#42766d}
+.workspace-tabs button:hover{border-color:#16736b}.workspace-tabs button:disabled{opacity:1}
+#viewpointTools{border:1px solid #dfe5e9;padding:18px 20px;margin-bottom:14px}
+.viewpoint-heading h2{font-size:19px;margin:0 0 5px}.viewpoint-entry{display:grid;grid-template-columns:minmax(130px,180px) minmax(160px,1fr) auto auto;align-items:end;gap:10px}
+.viewpoint-entry label{font-size:12px;color:#425f67;font-weight:600;display:grid;gap:5px}.viewpoint-entry input{height:39px}.secondary{background:#fff;color:#287367;border:1px solid #aac9c3}
+#viewpointFeedback{min-height:1em;margin:9px 0 0}#mapWorkspace.viewpoint-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:14px;align-items:start}
+#mapWorkspace.viewpoint-layout section{padding:16px;margin:0 0 18px;min-width:0;border:1px solid #dfe5e9;box-shadow:0 4px 18px #183c4406}
+#mapWorkspace.viewpoint-layout .point-map-section h2{font-size:19px;margin:0}
+#mapWorkspace.viewpoint-layout #pointMap{height:clamp(420px,36vw,560px)}
+#mapWorkspace.viewpoint-layout #terrainCanvas{height:clamp(420px,36vw,560px)}
+#mapWorkspace.viewpoint-layout .map-toolbar{gap:8px;margin:8px 0}.map-toolbar button{padding:8px 12px}
+#mapWorkspace.viewpoint-layout .terrain-top{gap:7px;align-items:center}.terrain-top h2{font-size:19px}
+#mapWorkspace.viewpoint-layout .terrain-controls{gap:8px;padding:9px;margin-bottom:5px}
+#mapWorkspace.viewpoint-layout .terrain-controls input[type=number]{width:62px}
+#mapWorkspace.viewpoint-layout .terrain-controls label{font-size:12px}
+#mapWorkspace.viewpoint-layout #terrainStatus{min-height:2.6em;margin:8px 0}
+#mapWorkspace.viewpoint-layout #terrainDetail{margin:8px 0}
+#mapWorkspace.viewpoint-layout .terrain-legend{bottom:8px;left:8px;padding:7px 9px;gap:7px 10px}
+#mapWorkspace.viewpoint-layout #mapRoadviewLayout{display:block}#mapWorkspace.viewpoint-layout #roadviewPanel{margin-top:10px}
+#terrainPanel .muted{line-height:1.6}
+@media(max-width:970px){#mapWorkspace.viewpoint-layout{grid-template-columns:1fr}.viewpoint-entry{grid-template-columns:1fr 1fr}.boundary-select select{min-width:160px;max-width:100%}.workspace-tabs button{padding:12px}.workspace-tabs button span{font-size:11px}}
+@media(max-width:540px){main{padding:0 12px}.workspace-tabs{gap:4px}.workspace-tabs button{padding:10px 6px}.workspace-tabs button strong{font-size:14px}.workspace-tabs button span{display:none}.viewpoint-entry{grid-template-columns:1fr}.boundary-select{width:100%}.boundary-select select{flex:1}}
+
+/* Compact, map-first desktop workspace. Keep operational feedback visible only when needed. */
+header{padding-top:12px;padding-bottom:12px}
+main{margin-top:12px}
+#notice:not(:empty){padding:10px 13px;margin-bottom:12px;font-size:13px}
+.workspace-heading h1{font-size:22px;margin:0}
+.workspace-heading button{padding:8px 14px}
+.project-toolbar{padding:8px 12px;margin:8px 0 10px;gap:8px}
+.project-toolbar input,.project-toolbar select,.project-toolbar button{padding:8px 10px}
+.common-boundary{padding:10px 14px!important;margin-bottom:10px!important}
+.common-boundary:not(:has(details[open])){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px}
+.common-boundary:not(:has(details[open])) #boundaryManage{border:0;margin:0;padding:0}
+#boundaryManage summary{padding:7px 10px;border-radius:6px;background:#eff4f5;font-size:13px}
+.boundary-heading h2{font-size:16px}
+.boundary-heading small{font-size:11px}
+.workspace-tabs{gap:8px;padding-bottom:8px;margin-bottom:10px}
+.workspace-tabs button{padding:9px 14px;gap:3px}
+.workspace-tabs button strong{font-size:15px}.workspace-tabs button span{font-size:11px}
+#viewpointTools{padding:12px 15px;margin-bottom:10px}
+.viewpoint-heading h2{font-size:17px;margin:0 0 7px}
+.viewpoint-heading h2 small{font-size:12px;font-weight:400;margin-left:7px}
+.viewpoint-heading button{padding:7px 12px;margin-bottom:6px}
+.viewpoint-entry{gap:8px}.viewpoint-entry input{height:34px;padding:6px 9px}.viewpoint-entry button{padding:8px 14px}
+#viewpointFeedback{margin-top:6px;font-size:12px}
+#mapWorkspace.viewpoint-layout section{padding:12px;gap:0}
+#mapWorkspace.viewpoint-layout .terrain-top{margin-bottom:8px}
+#mapWorkspace.viewpoint-layout .terrain-top h2,#mapWorkspace.viewpoint-layout .point-map-section h2{font-size:17px}
+#mapWorkspace.viewpoint-layout .terrain-controls label{gap:5px}
+#mapWorkspace.viewpoint-layout .terrain-controls{gap:6px 10px;padding:8px}
+#mapWorkspace.viewpoint-layout .terrain-top button{padding:8px 11px;font-size:13px}
+@media(max-width:970px){.common-boundary:not(:has(details[open])){grid-template-columns:1fr}.boundary-heading{gap:8px}}
+
+#mapWorkspace.viewpoint-layout .terrain-top{min-height:70px;align-items:center;margin-bottom:8px}
+#mapWorkspace.viewpoint-layout .terrain-controls{margin-top:10px}
+#mapWorkspace.viewpoint-layout .point-map-section .toolbar:first-child{margin-bottom:8px;min-height:26px}
+#mapWorkspace.viewpoint-layout .map-toolbar{min-height:34px}
+.terrain-viewport{background:#eaf0f1}
