@@ -381,11 +381,17 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
 
   int tab = 1;
   bool showPins = true, showBuildings = true;
-  bool isFacility(Map p) =>
-      p['category'] == '정온시설' ||
-      p['name'].toString().startsWith('정온시설 ·') ||
-      (p['is_extra'] == true &&
-          RegExp(r'^R-\d+\b').hasMatch(p['name'].toString()));
+  bool viewpointsOnly = false;
+  bool isFacility(Map p) => isSurveyFacility(p);
+  void openSurveyPoint(Map<String, dynamic> point) {
+    selected = point;
+    tab = isFacility(point) ? 2 : 1;
+    if (point['category'] != '조망점') viewpointsOnly = false;
+    ecology = false;
+    picking = false;
+    follow = false;
+    showPins = true;
+  }
   List<Map<String, dynamic>> candidates = [];
   String facilityInfo = '후보 조회 중';
   Future<void> fetchCandidates() async {
@@ -575,7 +581,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           points.add(point);
-          selected = point;
+          openSurveyPoint(point);
           position = p;
         });
       }
@@ -1174,7 +1180,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final visible = points.where((p) => isFacility(p) == (tab == 2)).toList();
+    final visible = points.where((p) => visibleSurveyPoint(p, tab, viewpointsOnly)).toList();
     final ids = visible.map((p) => p['id']).toSet();
     final shots = periodPhotos()
         .where(
@@ -1246,7 +1252,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
             setState(() {
               tab = v;
               ecology = v == 3;
-              if (selected != null && isFacility(selected!) != (v == 2)) {
+              if (selected != null && !visibleSurveyPoint(selected!, v, viewpointsOnly)) {
                 selected = null;
               }
               picking = false;
@@ -1328,7 +1334,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                       selected = visible
                           .where((p) => p['id'] == id)
                           .firstOrNull;
-                      tab = selected != null && isFacility(selected!) ? 2 : 1;
+                      if (selected != null) openSurveyPoint(selected!);
                     }
                   });
                 },
@@ -1341,6 +1347,20 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                 key: ValueKey(tab),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                 children: [
+                  if (tab == 1 && (viewpointsOnly || points.any((p) => p['category'] == '조망점')))
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilterChip(
+                        label: Text("조망점만 보기 (${points.where((p) => p['category'] == '조망점').length})"),
+                        selected: viewpointsOnly,
+                        onSelected: busy ? null : (v) => setState(() {
+                          viewpointsOnly = v;
+                          if (v && selected?['category'] != '조망점') selected = null;
+                          showPins = true;
+                          picking = false;
+                        }),
+                      ),
+                    ),
                   if (picking) const Text('지도에서 정온시설로 등록할 건물을 누르세요.'),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -1365,7 +1385,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                                 ? '등록시설 표시'
                                 : tab == 3
                                 ? '촬영지 표시'
-                                : '측정지점 표시',
+                                : tab == 1 && viewpointsOnly ? '조망점 표시' : '지점 표시',
                           ),
                           selected: showPins,
                           onSelected: (v) => setState(() => showPins = v),
@@ -1377,7 +1397,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                             onSelected: (v) =>
                                 setState(() => showBuildings = v),
                           ),
-                        if (tab != 2 && tab != 3)
+                        if (tab != 2 && tab != 3 && !(tab == 1 && viewpointsOnly))
                           TextButton.icon(
                             onPressed: busy ? null : addPoint,
                             icon: const Icon(Icons.add_location),
@@ -1429,9 +1449,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                         title: Text(p['name']),
                         trailing: const Icon(Icons.camera_alt),
                         onTap: () => setState(() {
-                          tab = 1;
-                          selected = p;
-                          ecology = false;
+                          openSurveyPoint(p);
                         }),
                       ),
                   ] else if (tab != 0) ...[
@@ -1440,7 +1458,7 @@ class _SurveyState extends State<Survey> with WidgetsBindingObserver {
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: DropdownButton<String>(
                           isExpanded: true,
-                          value: selected?['id'],
+                          value: ids.contains(selected?['id']) ? selected?['id'] : null,
                           hint: const Text('지도에서 지점을 누르거나 여기서 선택'),
                           items: visible
                               .map(
