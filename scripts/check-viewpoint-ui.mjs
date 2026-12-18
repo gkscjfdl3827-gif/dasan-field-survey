@@ -34,10 +34,12 @@ try{
  const canvas=$('#terrainCanvas'),rect=canvas.getBoundingClientRect();canvas.setPointerCapture=()=>{};
  const mouse={button:0,pointerId:1,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,bubbles:true};canvas.dispatchEvent(new PointerEvent('pointerdown',mouse));canvas.dispatchEvent(new PointerEvent('pointerup',mouse));
  await wait(()=>!$('#viewpointSave').disabled&&$('#terrainDetail').textContent.includes('2D'),'3D ground click selects shared 2D marker');
+ await wait(()=>$('#pointMap iframe')?.contentWindow?.lastSurvey?.points?.some(p=>p.id==='viewpoint-draft'),'3D point appears on 2D');
+ await fetch('/test-capture',{method:'POST'});
  await wait(()=>document.querySelector('#pointMap iframe')?.contentWindow?.readyForTest,'2D frame initialized');
  document.querySelector('#pointMap iframe').contentWindow.postMessage({type:'test-pick'},location.origin);
- await wait(()=>!$('#viewpointSave').disabled&&$('#terrainDetail').textContent.includes('눈높이'),'2D click selects 3D eye view');
- assert($('#viewpointCoords').value.includes('37.005000'),'coordinates copied');
+ await wait(()=>!$('#viewpointSave').disabled&&$('#viewpointCoords').value==='37.005000, 127.005000'&&$('#terrainDetail').textContent.includes('· 눈높이'),'2D click selects 3D eye view');
+ assert($('#viewpointCoords').value==='37.005000, 127.005000','coordinates copied');
  $('#viewpointSave').click();await wait(()=>$('#points').textContent.includes('VP-1')&&$('#viewpointSave').disabled,'viewpoint saved and visible');
  $('#measurementTab').click();await wait(()=>$('#points').textContent.includes('A-1'),'back to measurements');
  assert($('#terrainPanel').hidden&&!$('#points').textContent.includes('VP-1')&&!$('#boundaryTools').hidden,'3D stays separate');
@@ -45,12 +47,24 @@ try{
 }catch(e){await fetch('/test-result',{method:'POST',body:'FAIL: '+e.message+' | '+($('#notice')?.textContent||'')+' | '+($('#terrainStatus')?.textContent||'')});}
 </script>`;
 const index=(await fs.readFile(path.join(root,'admin/index.html'),'utf8')).replace('<script type="module" src="app.js">','<script>sessionStorage.setItem("token","synthetic")</script><script type="module" src="app.js">').replace('</html>',harness+'</html>');
-const map=`<!doctype html><body>TEST 2D MAP<script>window.readyForTest=true;parent.postMessage({type:'ready'},location.origin);addEventListener('message',e=>{if(e.origin===location.origin&&e.data.type==='test-pick')parent.postMessage({type:'pick',latitude:37.005,longitude:127.005},location.origin);});</script></body>`;
+const map=`<!doctype html><body>TEST 2D MAP<script>window.readyForTest=true;parent.postMessage({type:'ready'},location.origin);addEventListener('message',e=>{if(e.origin===location.origin&&e.data.type==='survey')window.lastSurvey=e.data.data;if(e.origin===location.origin&&e.data.type==='test-pick')parent.postMessage({type:'pick',latitude:37.005,longitude:127.005},location.origin);});</script></body>`;
+let profile;
+async function capture(){
+ if(!profile)return;
+ const [port]=String(await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n');
+ const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json(),page=pages.find(p=>p.type==='page'&&p.url.includes('/'));
+ if(!page)return;
+ const ws=new WebSocket(page.webSocketDebuggerUrl);
+ try{
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('CDP timeout')),5000);ws.addEventListener('open',()=>ws.send(JSON.stringify({id:1,method:'Page.captureScreenshot',params:{format:'png',captureBeyondViewport:false}})));ws.addEventListener('message',async e=>{const v=JSON.parse(e.data);if(v.id!==1)return;clearTimeout(timer);if(v.error){reject(Error(v.error.message));return;}await fs.writeFile(path.join(root,'viewpoint-ui-preview.png'),Buffer.from(v.result.data,'base64'));resolve();});ws.addEventListener('error',()=>{clearTimeout(timer);reject(Error('CDP connection error'));});});
+ }finally{ws.close();}
+}
 let resolveResult;const result=new Promise(r=>resolveResult=r);
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),p=url.pathname;
  const json=v=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};
  try{
+  if(p==='/test-capture'){try{await capture();}catch(e){console.log('Preview screenshot unavailable:',e.message);}res.end('ok');return;}
   if(p==='/test-result'){let s='';for await(const c of req)s+=c;res.end('ok');resolveResult(s);return;}
   if(p==='/'){res.setHeader('Content-Type','text/html');res.end(index);return;}
   if(p==='/map-frame'){res.setHeader('Content-Type','text/html');res.end(map);return;}
@@ -70,8 +84,8 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){res.statusCode=400;json({error:e.message});}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const profile=await fs.mkdtemp(path.join(os.tmpdir(),'viewpoint-ui-'));
-const proc=spawn(browser,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-first-run','--no-default-browser-check','--window-size=1400,1000','--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port+'/'],{stdio:['ignore','ignore','pipe']});
+profile=await fs.mkdtemp(path.join(os.tmpdir(),'viewpoint-ui-'));
+const proc=spawn(browser,['--headless','--remote-debugging-port=0','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-first-run','--no-default-browser-check','--window-size=1400,1000','--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port+'/'],{stdio:['ignore','ignore','pipe']});
 let logs='';proc.stderr.on('data',c=>{logs=(logs+c).slice(-2500);});proc.on('error',e=>resolveResult('FAIL: '+e.message));proc.on('exit',code=>resolveResult('FAIL: Chrome exit '+code));
 const timer=setTimeout(()=>resolveResult('FAIL: browser test timed out'),55000);
 try{const status=await result;if(status!=='PASS')throw Error(status+'\n'+logs);console.log('PASS: three-tab UI, common boundary, WebGL scene, 2D pick, eye view and persistent viewpoint registration.');}
