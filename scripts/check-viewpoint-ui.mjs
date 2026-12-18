@@ -30,6 +30,15 @@ try{
  assert(!$('#boundaryTools').hidden,'common boundary visible on measurement tab');
  await wait(()=>$('#points').textContent.includes('A-1'),'measurement point');
  assert(!$('#points').textContent.includes('R-1'),'measurement tab excludes facility');
+ assert($('.rail').getBoundingClientRect().right<=$('#mapWorkspace').getBoundingClientRect().left,'desktop tools beside map');
+ assert(!$('#quickNav').hidden&&$('#releaseActions button'),'utilities ready');
+ for(const b of document.querySelectorAll('[data-panel]')){
+  b.click();const d=$('.utility[open]');assert(d&&d.id===b.dataset.panel+'Dialog','utility opens');
+  d.querySelector('form button').click();assert(!d.open,'utility closes');
+ }
+ const search=$('#pointSearch');
+ search.value='missing-999';search.dispatchEvent(new Event('input'));assert($('#points .row').hidden,'filter');
+ search.value='a-1';search.dispatchEvent(new Event('input'));assert(!$('#points .row').hidden,'find measurement');
  $('#facilityTab').click();await wait(()=>$('#points').textContent.includes('R-1')&&!$('.facility-section').hidden,'facility tab');
  assert($('#commonBoundary').value==='synthetic-layer','same project boundary');
  $('#viewpointTab').click();await wait(()=>!$('#terrainSave').disabled,'WebGL model created');

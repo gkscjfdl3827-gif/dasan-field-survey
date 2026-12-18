@@ -5,8 +5,8 @@ export function setupFacilities({api,pointMap,roadview,getCurrent,load,notice,gu
  let analysis=null,project='',limit=50,revision=0;
  const $=s=>document.querySelector(s),select=$('#facilityBoundary');
  $('#facilityUnknown').checked=false;
- const action=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.type='button';b.onclick=guarded(async()=>{b.disabled=true;try{await fn();}finally{b.disabled=false;}});$('#facilityExport').after(b);};
- action('앱 업데이트 배포',async()=>{notice('비공개 저장소에 배포 중…');const v=await api('/mobile/publish',{method:'POST'});notice(v.version+' 배포 완료');});
+ const action=(label,fn,target)=>{const b=document.createElement('button');b.textContent=label;b.type='button';b.onclick=guarded(async()=>{b.disabled=true;try{await fn();}finally{b.disabled=false;}});if(target)target.append(b);else $('#facilityExport').after(b);};
+ action('앱 업데이트 배포',async()=>{notice('비공개 저장소에 배포 중…');const v=await api('/mobile/publish',{method:'POST'});notice(v.version+' 배포 완료');},$('#releaseActions'));
  action('앱에 후보 공유',async()=>{if(!analysis)throw Error('먼저 분석하세요.');const previous=analysis;const v=await api('/projects/'+project+'/facilities/share',{method:'POST',body:JSON.stringify({analysis_id:analysis.id})});if(previous===analysis){analysis.display_offsets=v.offsets;analysis.sync_error=false;render();notice(v.count+'개 공유 완료');}});
  const state=point=>resolveFacilityTarget(point,{analysis,project,current:getCurrent()});
  const addFacility=async point=>{
